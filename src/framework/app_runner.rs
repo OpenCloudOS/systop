@@ -365,7 +365,7 @@ impl AppRunner {
 
     /// Render the bottom help bar
     fn render_help_bar(&self, frame: &mut ratatui::Frame, area: Rect) {
-        // Hints derive from the shared key registry (doc/keybindings.md), so
+        // Hints derive from the shared key registry (doc/zh/keybindings.md), so
         // `top` and `replay` show the same, never-stale key hints. Only keys
         // valid in every context are listed; per-module keys live in each
         // module's own help overlay (`h`).

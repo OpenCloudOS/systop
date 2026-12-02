@@ -313,7 +313,7 @@ pub fn run_replay_with_markers(
                     frame.render_widget(prompt_widget, status_chunks[2]);
                 } else {
                     // Hints derive from the shared key registry, so the bar can
-                    // never drift from the actual bindings (doc/keybindings.md).
+                    // never drift from the actual bindings (doc/zh/keybindings.md).
                     // The bar lists only keys that hold in every context; each
                     // module documents its own keys in the help overlay (`h`).
                     let module = modules.get(active_tab).map(|(id, _)| id.name());

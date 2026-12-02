@@ -35,7 +35,7 @@ cp "$HERE/common/systop.fish" "$STAGE/share/completions/systop.fish"
 cp "$HERE/common/install.sh" "$STAGE/install.sh"
 chmod +x "$STAGE/install.sh"
 cp "$ROOT/README.md" "$STAGE/README.md"
-cp "$ROOT/README.en.md" "$STAGE/README.en.md"
+cp "$ROOT/README.zh-CN.md" "$STAGE/README.zh-CN.md"
 cp "$ROOT/LICENSE" "$STAGE/LICENSE"
 bash "$HERE/scripts/gen-notices.sh" > "$STAGE/THIRD-PARTY-NOTICES"
 

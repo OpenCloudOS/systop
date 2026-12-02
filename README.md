@@ -3,38 +3,38 @@
 [![Build & test](https://github.com/OpenCloudOS/systop/actions/workflows/rust.yml/badge.svg?branch=master)](https://github.com/OpenCloudOS/systop/actions/workflows/rust.yml)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue?style=flat-square)](LICENSE)
 [![Rust 1.88+](https://img.shields.io/badge/rust-1.88%2B-orange?style=flat-square)](Cargo.toml)
-[![Linux](https://img.shields.io/badge/platform-linux-2ea44f?style=flat-square)](doc/usage.md#安装和环境要求)
-[![x86_64 / aarch64](https://img.shields.io/badge/arch-x86__64%20%2F%20aarch64-blueviolet?style=flat-square)](doc/usage.md#安装和环境要求)
-[![Static binary](https://img.shields.io/badge/distribution-static%20binary-6f42c1?style=flat-square)](doc/usage.md#安装和环境要求)
+[![Linux](https://img.shields.io/badge/platform-linux-2ea44f?style=flat-square)](doc/en/usage.md#installation-and-requirements)
+[![x86_64 / aarch64](https://img.shields.io/badge/arch-x86__64%20%2F%20aarch64-blueviolet?style=flat-square)](doc/en/usage.md#installation-and-requirements)
+[![Static binary](https://img.shields.io/badge/distribution-static%20binary-6f42c1?style=flat-square)](doc/en/usage.md#installation-and-requirements)
 
-简体中文 | [English](README.en.md)
+English | [简体中文](README.zh-CN.md)
 
-**Linux 系统监控与问题诊断工具。**
+**A terminal tool for monitoring and troubleshooting Linux systems.**
 
-用 `systop` 在终端查看进程、CPU、内存、磁盘 I/O 和网络活动，排查系统瓶颈。可以实时观察，也可以提前录制，事后回到问题发生的时刻逐帧查看。在 KVM 宿主机上，还能查看 vCPU 活动和虚拟机退出原因。
+Use `systop` to investigate bottlenecks across processes, CPU, memory, disk I/O and network activity. Watch a system live, or enable recording to step through its state later. On KVM hosts, you can also inspect vCPU activity and VM exit reasons.
 
-![回放 archive-demo 的 CPU 峰值，导出对应时段的 PMU 样本，再按 CPU 和时间筛选火焰图。](doc/assets/replay-pmu-flame.gif)
+![Replay archive-demo's CPU spike, export PMU samples for that window, and filter the resulting flame graph by CPU and time.](doc/assets/replay-pmu-flame.gif)
 
-*排查示例：从 CPU 峰值追到热点函数（合成负载，真实录屏）。* [查看演示步骤](doc/usage.md#录制和回放)
+*Example: tracing a CPU spike to the functions behind it. Real tools, synthetic workload.* [Follow the walkthrough](doc/en/usage.md#recording-and-replay)
 
-## 快速开始
+## Quick start
 
-下载适合本机的 Linux 静态二进制：[x86_64](https://blingxue-1252113659.cos.ap-guangzhou.myqcloud.com/systop/x86_64/systop) · [aarch64](https://blingxue-1252113659.cos.ap-guangzhou.myqcloud.com/systop/aarch64/systop)。保存为 `systop`，在终端运行：
+Download the static Linux binary for your architecture: [x86_64](https://blingxue-1252113659.cos.ap-guangzhou.myqcloud.com/systop/x86_64/systop) · [aarch64](https://blingxue-1252113659.cos.ap-guangzhou.myqcloud.com/systop/aarch64/systop). Save it as `systop` and run:
 
 ```bash
 chmod +x systop && ./systop
 ```
 
-查看总览无需 root 或后台服务。按 `q` 退出；也可以直接运行 `./systop io` 查看块设备 I/O，或运行 `./systop net` 查看网卡流量。
+The overview needs neither root nor a daemon. Press `q` to quit, or start directly in a specific view: `./systop io` for block device I/O or `./systop net` for network traffic.
 
-## 接下来做什么？
+## Where next?
 
-| 我想… | 从这里开始 |
+| I want to… | Start here |
 |---|---|
-| 回看告警前后的主机状态 | [配置录制并回放 `.dat`](doc/usage.md#录制和回放) |
-| 找出 CPU 峰值期间的热点函数 | [按时间导出 PMU 样本，生成扩展火焰图](doc/usage.md#pmu-导出与扩展火焰图) |
-| 读懂某个指标或保存现场 | [模块指标](doc/modules.md) · [快照](doc/snapshot.md) · [快捷键](doc/keybindings.md) |
+| See what happened around an alert | [Record host metrics and replay a `.dat` file](doc/en/usage.md#recording-and-replay) |
+| Find the functions behind a CPU spike | [Export a PMU time window and build an extended flame graph](doc/en/usage.md#pmu-export-and-extended-flame-graphs) |
+| Understand a metric or capture a snapshot | [Module reference](doc/en/modules.md) · [Snapshots](doc/en/snapshot.md) · [Key bindings](doc/en/keybindings.md) |
 
-[完整使用指南](doc/usage.md) · [Daemon 配置参考](doc/daemon/config.md) · [开发与开销测量](doc/usage.md#部署开发与开销测量)
+[Documentation](doc/en/README.md) · [User guide](doc/en/usage.md) · [Daemon configuration](doc/en/daemon/config.md) · [Development and benchmarks](doc/en/usage.md#deployment-development-and-benchmarks)
 
-许可证：[GPL-3.0-or-later](LICENSE)
+License: [GPL-3.0-or-later](LICENSE)

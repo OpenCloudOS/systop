@@ -32,7 +32,7 @@ log_fail()  { printf "${RED}[FAIL]${NC}  %s\n" "$*"; }
 log_step()  { printf "\n${BOLD}==> %s${NC}\n" "$*"; }
 
 # ---------------------------------------------------------------------------
-# SLA constants (consistent with doc/daemon/pmu.md target)
+# SLA constants (consistent with doc/zh/daemon/pmu.md target)
 # ---------------------------------------------------------------------------
 SLA_SLICE_NS=10000                       # 10 µs  — per-thread single-run budget
 SLA_CPU_PERCENT_DEFAULT=50               # 50 %   — aggregate CPU

@@ -77,7 +77,7 @@ fi
 if [ -x /usr/bin/systemctl ]; then /usr/bin/systemctl daemon-reload >/dev/null 2>&1 || :; fi
 
 %files
-%doc README.md README.en.md
+%doc README.md README.zh-CN.md
 %doc config-perf.toml config-virt.toml
 %{_bindir}/systop
 %config(noreplace) %{_sysconfdir}/systop/daemon.toml

@@ -108,7 +108,7 @@ impl View for CpuViewBg {
         self.view.render(frame, area, snap);
     }
 
-    /// Key handling follows the shared standard (doc/keybindings.md):
+    /// Key handling follows the shared standard (doc/zh/keybindings.md):
     /// L3 common keys first, then L4 CPU-private keys. `q` and `Esc` are owned
     /// by the runner (quit / pop one level), so they are deliberately absent.
     fn handle_key(&mut self, snap: Option<&CpuSnapshot>, key: KeyEvent) -> ModuleAction {

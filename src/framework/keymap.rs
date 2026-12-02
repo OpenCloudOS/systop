@@ -1,6 +1,6 @@
 //! Single source of truth for keyboard shortcuts.
 //!
-//! See `doc/keybindings.md` for the full standard. Every user-visible key hint
+//! See `doc/zh/keybindings.md` for the full standard. Every user-visible key hint
 //! (bottom hint bar, module help overlay) derives from the [`BINDINGS`] table
 //! here, so changing a key updates every hint automatically.
 //!

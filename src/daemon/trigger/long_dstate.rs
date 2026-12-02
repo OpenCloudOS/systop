@@ -7,7 +7,7 @@
 // it was stuck (io_schedule, __wait_on_buffer, jbd2 journal wait, ...).
 //
 // The duration is only known once the sleep ends, so a process that never
-// wakes produces no event. This is deliberate: see doc/daemon/trigger.md.
+// wakes produces no event. This is deliberate: see doc/zh/daemon/trigger.md.
 
 use anyhow::Result;
 

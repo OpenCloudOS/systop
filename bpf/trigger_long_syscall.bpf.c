@@ -11,7 +11,7 @@
 // The filter is an ARRAY map indexed by syscall id: user-space writes 1 for
 // every syscall it wants to track before attaching, so the hot path stays
 // cheap for everything else. Tracking every syscall on a busy host is
-// measurably expensive — see the overhead note in doc/daemon/trigger.md.
+// measurably expensive — see the overhead note in doc/zh/daemon/trigger.md.
 //
 // The kernel stack is captured at sys_exit, i.e. while the syscall is still
 // running, so it shows where inside the kernel the time went.

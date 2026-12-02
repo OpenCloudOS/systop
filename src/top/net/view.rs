@@ -842,7 +842,7 @@ impl NetView {
             .fg(Color::Cyan)
             .add_modifier(Modifier::BOLD);
 
-        // Key rows come from the shared registry (doc/keybindings.md) so this
+        // Key rows come from the shared registry (doc/zh/keybindings.md) so this
         // overlay can never drift from the actual bindings.
         let mut lines: Vec<Line> = vec![
             Line::from(""),

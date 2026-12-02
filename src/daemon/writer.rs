@@ -6,10 +6,6 @@
 //    trigger subsystem for structured event log files.
 // 2. MmapRingWriter    — mmap(MAP_SHARED) based fixed-region writer used by
 //    the PMU ring buffer hot path (zero-syscall memcpy writes).
-//
-// Older experimental backends (`IoUringFileWriter`, unified `FileWriter`
-// enum) have been removed: nothing in the codebase used them besides the
-// benchmark harness, which now calls `SyscallFileWriter` directly.
 
 use std::fs::File;
 use std::io::{self, SeekFrom};

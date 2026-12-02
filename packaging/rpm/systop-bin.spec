@@ -50,7 +50,7 @@ install -Dpm 644 share/completions/_systop %{buildroot}%{_datadir}/zsh/site-func
 install -Dpm 644 share/completions/systop.fish %{buildroot}%{_datadir}/fish/vendor_completions.d/systop.fish
 
 %files
-%doc README.md README.en.md
+%doc README.md README.zh-CN.md
 %{_bindir}/systop
 %config(noreplace) %{_sysconfdir}/systop/daemon.toml
 %config(noreplace) %{_sysconfdir}/logrotate.d/systop

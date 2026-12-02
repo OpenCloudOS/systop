@@ -264,7 +264,7 @@ impl MonitorModule for DaemonProcessCollector {
         frame.render_widget(Paragraph::new(row_lines), rows_area);
     }
 
-    /// Key handling follows the shared standard (doc/keybindings.md): L3
+    /// Key handling follows the shared standard (doc/zh/keybindings.md): L3
     /// common scroll keys plus L4 process-private sort keys.
     fn handle_key(&mut self, key: KeyEvent) -> ModuleAction {
         use crossterm::event::KeyCode;

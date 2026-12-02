@@ -1223,7 +1223,7 @@ fn detail_help_lines() -> Vec<Line<'static>> {
     };
 
     let mut lines: Vec<Line> = vec![Line::from(vec![Span::styled("  Shortcuts:", hs)])];
-    // Keys come from the shared registry (doc/keybindings.md) so this overlay
+    // Keys come from the shared registry (doc/zh/keybindings.md) so this overlay
     // can never drift from the actual bindings.
     for (keys, desc) in keymap::module_help_rows("Process detail") {
         lines.push(row(keys, desc));

@@ -262,7 +262,7 @@ impl View for VmmViewBg {
                     ModuleAction::Redraw
                 }
                 // `g`/`G` replace Home/End, which replay now owns for time
-                // navigation (they are always live, see doc/keybindings.md).
+                // navigation (they are always live, see doc/zh/keybindings.md).
                 KeyCode::Char('g') => {
                     self.view.selected_index = 0;
                     ModuleAction::Redraw

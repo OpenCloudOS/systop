@@ -4,7 +4,6 @@ version = "1.0.0"
 edition = "2024"
 description = "High-performance Linux system monitoring tool"
 repository = "https://github.com/OpenCloudOS/systop"
-homepage = "https://github.com/OpenCloudOS/systop"
 readme = "README.md"
 # MSRV is driven by the dependency tree: blazesym 0.2.6 needs 1.88,
 # aya 0.14 needs 1.87, ratatui 0.30 needs 1.86.
@@ -91,9 +90,6 @@ env_logger = "0.11"
 # Time handling
 chrono = "0.4"
 
-# Glob pattern expansion for pmu merge input files
-glob = "0.3"
-
 # Compression for recorded daemon data files (pure Rust, no C dependency)
 lz4_flex = "0.11"
 
@@ -107,9 +103,6 @@ blazesym = { version = "=0.2.6", default-features = false, features = ["demangle
 
 # Fast non-cryptographic hash for callchain dictionary dedup
 rustc-hash = "2.1"
-
-# io_uring for async zero-copy file writes (Linux 5.1+)
-io-uring = "0.7"
 
 # Lock-free MPSC channel for Per-NUMA PMU pipeline
 concurrent-queue = "2.5"

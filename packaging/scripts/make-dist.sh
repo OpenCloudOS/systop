@@ -32,7 +32,7 @@ STAGE="$WORK/$PREFIX"
 
 # Cargo.lock is required for --locked builds and may be untracked locally.
 cp -f "$ROOT/Cargo.lock" "$STAGE/Cargo.lock"
-cp -f "$ROOT/README.en.md" "$STAGE/README.en.md"
+cp -f "$ROOT/README.zh-CN.md" "$STAGE/README.zh-CN.md"
 
 echo "== vendoring crates (network needed once) =="
 ( cd "$STAGE" && cargo vendor --locked --versioned-dirs vendor >/dev/null )

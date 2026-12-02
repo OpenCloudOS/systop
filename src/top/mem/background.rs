@@ -132,7 +132,7 @@ impl View for MemViewBg {
         self.view.render(frame, area, snap);
     }
 
-    /// Key handling follows the shared standard (doc/keybindings.md).
+    /// Key handling follows the shared standard (doc/zh/keybindings.md).
     /// `q` and `Esc` are owned by the runner (quit / pop one level), so they
     /// are deliberately absent here.
     fn handle_key(&mut self, _snap: Option<&MemSnapshot>, key: KeyEvent) -> ModuleAction {

@@ -574,7 +574,7 @@ impl IrqViewBg {
         }
 
         // Help toggles but does not swallow other keys — the view stays
-        // interactive while the overlay is up (doc/keybindings.md: only text
+        // interactive while the overlay is up (doc/zh/keybindings.md: only text
         // input may own the keyboard).
         if matches!(key.code, KeyCode::Char('h') | KeyCode::Char('H')) {
             self.view.show_help = !self.view.show_help;
@@ -632,7 +632,7 @@ impl IrqViewBg {
                 ModuleAction::Redraw
             }
             // `g`/`G` replace Home/End, which replay now owns for time
-            // navigation (they are always live, see doc/keybindings.md).
+            // navigation (they are always live, see doc/zh/keybindings.md).
             KeyCode::Char('g') => {
                 self.view.selected_row = 0;
                 ModuleAction::Redraw
