@@ -186,7 +186,7 @@ impl DataPlayer {
 | `x` | 切换标记叠加显示开/关 |
 
 > 标记叠加开关原为 `m`，现已让位给各模块（`m` = CPU 显示模式 / process 按内存排序）。
-> 完整键位规范见 [keybindings.md](../keybindings.md)。
+> 完整键位规范见 [keybindings.md](keybindings.md)。
 
 已同步更新 [daemon/replay.md](daemon/replay.md) 的快捷键表与状态栏说明。
 

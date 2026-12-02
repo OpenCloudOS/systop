@@ -609,10 +609,10 @@ systop pmu convert --input /var/log/systop/pmu.pmu \
   --output perf.data \
   --from "2024-01-15 10:00:00"
 
-# 用标准 perf 工具分析
 perf report -i perf.data
-perf script -i perf.data | stackcollapse-perf.pl | flamegraph.pl > flame.svg
 ```
+
+要按 CPU 或时间筛选调用栈，见[导出与生成扩展火焰图](../usage.md#pmu-导出与扩展火焰图)。
 
 转换流程：
 
