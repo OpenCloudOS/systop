@@ -1,6 +1,6 @@
 name: systop
 version: '1.0.0'
-summary: High-performance Linux system monitoring tool
+summary: Low-overhead continuous profiler in one static binary
 description: |
   systop is a single-binary Linux system monitor for virtualization hosts
   and guests. It provides a live terminal overview, a background recording

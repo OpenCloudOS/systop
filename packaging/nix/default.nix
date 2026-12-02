@@ -45,7 +45,7 @@ rustPlatform.buildRustPackage rec {
   doCheck = false;
 
   meta = with lib; {
-    description = "High-performance Linux system monitoring tool";
+    description = "Low-overhead continuous profiler in one static binary";
     homepage = "https://github.com/OpenCloudOS/systop";
     license = licenses.gpl3Plus;
     platforms = [ "x86_64-linux" "aarch64-linux" ];

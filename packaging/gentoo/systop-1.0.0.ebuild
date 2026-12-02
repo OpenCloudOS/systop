@@ -5,7 +5,7 @@ EAPI=8
 
 inherit cargo systemd tmpfiles
 
-DESCRIPTION="High-performance Linux system monitoring tool"
+DESCRIPTION="Low-overhead continuous profiler in one static binary"
 HOMEPAGE="https://github.com/OpenCloudOS/systop"
 SRC_URI="https://FIXME-RELEASE-HOST/systop/systop-${PV}.tar.xz"
 

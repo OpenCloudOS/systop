@@ -1,5 +1,5 @@
      |-----handy-ruler------------------------------------------------------|
-systop: systop (high-performance Linux system monitoring tool)
+systop: systop (low-overhead continuous profiler in one static binary)
 systop:
 systop: Single-binary monitor for virtualization hosts and guests, with a
 systop: live terminal overview, a background recording daemon, and offline

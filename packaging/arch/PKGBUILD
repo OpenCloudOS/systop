@@ -5,7 +5,7 @@
 pkgname=systop
 pkgver=1.0.0
 pkgrel=1
-pkgdesc="High-performance Linux system monitoring tool"
+pkgdesc="Low-overhead continuous profiler in one static binary"
 arch=('x86_64' 'aarch64')
 url="https://github.com/OpenCloudOS/systop"
 license=('GPL-3.0-or-later')

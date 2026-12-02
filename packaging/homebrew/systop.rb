@@ -1,7 +1,7 @@
 # Linuxbrew formula. macOS and Windows are explicitly out of scope: systop
 # depends on perf_event_open, /proc, MSR and eBPF.
 class Systop < Formula
-  desc "High-performance Linux system monitoring tool"
+  desc "Low-overhead continuous profiler in one static binary"
   homepage "https://github.com/OpenCloudOS/systop"
   version "1.0.0"
   url "https://FIXME-RELEASE-HOST/systop/systop-1.0.0-x86_64-linux-musl.tar.xz"

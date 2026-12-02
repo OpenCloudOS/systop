@@ -2,7 +2,7 @@
 name = "systop"
 version = "1.0.0"
 edition = "2024"
-description = "High-performance Linux system monitoring tool"
+description = "Low-overhead, high-performance continuous profiler in a single statically linked binary"
 repository = "https://github.com/OpenCloudOS/systop"
 readme = "README.md"
 # MSRV is driven by the dependency tree: blazesym 0.2.6 needs 1.88,

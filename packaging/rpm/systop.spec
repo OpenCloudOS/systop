@@ -20,7 +20,7 @@
 Name:           systop
 Version:        %{?pkg_version}
 Release:        %{?pkg_release}%{!?pkg_release:0}
-Summary:        High-performance Linux system monitoring tool
+Summary:        Low-overhead continuous profiler in one static binary
 License:        GPL-3.0-or-later
 URL:            https://github.com/OpenCloudOS/systop
 Source0:        %{name}-%{version}.tar.xz

@@ -15,7 +15,7 @@ Rules-Requires-Root: no
 Package: systop
 Architecture: amd64 arm64
 Depends: ${shlibs:Depends}, ${misc:Depends}, logrotate
-Description: high-performance Linux system monitoring tool
+Description: low-overhead continuous profiler in one static binary
  systop is a single-binary Linux system monitor for virtualization hosts and
  guests. It provides a live terminal overview, a background recording daemon,
  and offline replay plus PMU flamegraph analysis.

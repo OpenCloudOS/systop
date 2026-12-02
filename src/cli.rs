@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 #[derive(Parser)]
 #[command(name = "systop")]
-#[command(about = "High-performance Linux system monitoring tool", long_about = None)]
+#[command(about = "Low-overhead continuous profiler in one static binary", long_about = None)]
 pub(crate) struct Cli {
     #[command(subcommand)]
     pub(crate) command: Option<Commands>,

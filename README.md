@@ -9,7 +9,7 @@
 
 English | [简体中文](README.zh-CN.md)
 
-**A terminal tool for monitoring and troubleshooting Linux systems.**
+**A low-overhead, high-performance continuous profiler in a single statically linked binary.**
 
 Use `systop` to investigate bottlenecks across processes, CPU, memory, disk I/O and network activity. Watch a system live, or enable recording to step through its state later. On KVM hosts, you can also inspect vCPU activity and VM exit reasons.
 

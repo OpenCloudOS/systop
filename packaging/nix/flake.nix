@@ -1,5 +1,5 @@
 {
-  description = "systop - high-performance Linux system monitoring tool";
+  description = "systop - low-overhead continuous profiler in one static binary";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";

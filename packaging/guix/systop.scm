@@ -46,7 +46,7 @@
                      (chmod (string-append bin "/systop") #o755)
                      (install-file "packaging/common/daemon.toml" etc)
                      (install-file "packaging/common/systop.1" man)))))))
-    (synopsis "High-performance Linux system monitoring tool")
+    (synopsis "Low-overhead continuous profiler in one static binary")
     (description
      "systop is a single-binary Linux system monitor for virtualization
 hosts and guests, providing live terminal views, a recording daemon and
