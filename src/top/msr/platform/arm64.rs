@@ -56,7 +56,7 @@ pub(crate) fn discover_core_pmu() -> Option<(u32, std::path::PathBuf)> {
 
 /// Parse `event=0x0032` (possibly with extra `key=val` terms) from a sysfs
 /// events file. Only the `event=` term is needed for a core PMU raw event.
-fn parse_event_config(path: &Path) -> Option<u64> {
+pub(super) fn parse_event_config(path: &Path) -> Option<u64> {
     let text = std::fs::read_to_string(path).ok()?;
     for term in text.trim().split(',') {
         let Some((key, value)) = term.split_once('=') else {
@@ -321,6 +321,47 @@ mod tests {
         std::fs::write(&f, "config=0xdead\n").unwrap();
         assert_eq!(parse_event_config(&f), None);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn native_events_use_runtime_type_or_fall_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let events = dir.path().join("events");
+        std::fs::create_dir_all(&events).unwrap();
+        std::fs::write(events.join("l1d_cache_refill"), "event=0x0003\n").unwrap();
+        let pmu = Some((10u32, dir.path()));
+
+        let (l1d, is_native) = native_or_fallback(
+            pmu,
+            "l1d_cache_refill",
+            slot::L1D_MISS,
+            "L1D refills",
+            hw_cache_fallback(PERF_COUNT_HW_CACHE_L1D),
+        );
+        assert!(is_native);
+        assert_eq!((l1d.type_, l1d.config), (10, 0x3));
+
+        let ll_fallback = (PERF_TYPE_HARDWARE, PERF_COUNT_HW_CACHE_MISSES);
+        let (ll_miss, is_native) = native_or_fallback(
+            pmu,
+            "ll_cache_miss",
+            slot::LL_MISS,
+            "LL cache misses",
+            ll_fallback,
+        );
+        assert!(!is_native);
+        assert_eq!((ll_miss.type_, ll_miss.config), ll_fallback);
+
+        std::fs::write(events.join("ll_cache_miss"), "event=0x0032\n").unwrap();
+        let (ll_miss, is_native) = native_or_fallback(
+            pmu,
+            "ll_cache_miss",
+            slot::LL_MISS,
+            "LL cache misses",
+            ll_fallback,
+        );
+        assert!(is_native);
+        assert_eq!((ll_miss.type_, ll_miss.config), (10, 0x32));
     }
 
     #[test]

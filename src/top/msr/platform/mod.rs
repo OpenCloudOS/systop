@@ -301,20 +301,28 @@ mod tests {
     }
 
     #[test]
-    fn arm64_uses_runtime_pmu_type_when_sysfs_is_present() {
+    fn arm64_uses_runtime_pmu_type_for_exposed_native_events() {
+        let Some((pmu_type, pmu_dir)) = arm64::discover_core_pmu() else {
+            return;
+        };
         let p = arm64::detect();
-        let sysfs_type = arm64::discover_core_pmu().map(|(t, _)| t);
-        let native_slots: Vec<_> = p
-            .groups
-            .iter()
-            .flat_map(|g| g.iter())
-            .filter(|e| e.slot == slot::LL_MISS || e.slot == slot::L1D_MISS)
-            .map(|e| e.type_)
-            .collect();
-        if let Some(t) = sysfs_type {
-            assert!(
-                native_slots.iter().all(|&ty| ty == t),
-                "expected native PMU type {t}, got {native_slots:?}"
+        for (slot_idx, event) in [
+            (slot::LL_MISS, "ll_cache_miss"),
+            (slot::L1D_MISS, "l1d_cache_refill"),
+        ] {
+            if arm64::parse_event_config(&pmu_dir.join("events").join(event)).is_none() {
+                continue;
+            }
+            let ty = p
+                .groups
+                .iter()
+                .flatten()
+                .find(|e| e.slot == slot_idx)
+                .unwrap()
+                .type_;
+            assert_eq!(
+                ty, pmu_type,
+                "{event} (slot {slot_idx}) should use runtime PMU type {pmu_type}"
             );
         }
     }
