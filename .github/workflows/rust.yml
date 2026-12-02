@@ -118,10 +118,40 @@ jobs:
         path: dist/*.tar.xz*
         if-no-files-found: error
 
+  rpm:
+    name: Package portable RPMs
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Install RPM build tools
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends rpm
+
+    - name: Download binary tarballs
+      uses: actions/download-artifact@v4
+      with:
+        path: dist
+        merge-multiple: true
+
+    - name: Build RPMs for both architectures
+      run: bash packaging/scripts/build-rpm.sh --bin
+
+    - name: Upload RPM artifacts
+      uses: actions/upload-artifact@v4
+      with:
+        name: systop-rpm
+        path: rpm-out/*.rpm*
+        if-no-files-found: error
+
   publish:
     name: Publish GitHub Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: release
+    needs: [release, rpm]
     runs-on: ubuntu-latest
     permissions:
       contents: write

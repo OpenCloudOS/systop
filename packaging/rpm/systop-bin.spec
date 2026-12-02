@@ -2,8 +2,9 @@
 # binary that runs on any RPM-based distribution, so the package deliberately
 # carries no Release increments, no %{?dist} tag and no dependencies.
 #
-# RPM requires a non-empty Release tag; 0 is neutral and never incremented.
-# _build_name_fmt removes it from the filename, yielding
+# Callers do not need to choose a Release: rpm's mandatory metadata field
+# defaults to neutral 0. An optional pkg_release macro can override it.
+# _build_name_fmt always excludes it from the filename, yielding
 # systop-<version>.<arch>.rpm (no -1, no .tl3 / .tos4 / .el8 suffix).
 
 %global debug_package %{nil}
@@ -12,7 +13,7 @@
 
 Name:           systop
 Version:        %{?pkg_version}
-Release:        0
+Release:        %{?pkg_release}%{!?pkg_release:0}
 Summary:        High-performance Linux system monitoring tool
 License:        GPL-3.0-or-later
 URL:            https://github.com/OpenCloudOS/systop

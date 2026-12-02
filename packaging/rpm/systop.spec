@@ -7,8 +7,9 @@
 # spec does not depend on systemd-rpm-macros being installed.
 # This variant builds a dynamically linked binary for a distro repository;
 # for a portable, dependency-free package use systop-bin.spec instead.
-# No %{?dist} tag and a neutral Release so the version does not encode a
-# specific distribution; _build_name_fmt keeps the release out of the filename.
+# No %{?dist} tag is required. rpm's mandatory Release metadata defaults to
+# neutral 0 and can optionally be overridden with pkg_release;
+# _build_name_fmt keeps it out of the filename.
 
 %bcond_without check
 
@@ -18,7 +19,7 @@
 
 Name:           systop
 Version:        %{?pkg_version}
-Release:        %{?dist}
+Release:        %{?pkg_release}%{!?pkg_release:0}
 Summary:        High-performance Linux system monitoring tool
 License:        GPL-3.0-or-later
 URL:            https://github.com/OpenCloudOS/systop

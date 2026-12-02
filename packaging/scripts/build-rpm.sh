@@ -19,6 +19,11 @@ DIST="${DIST_DIR:-$ROOT/dist}"
 TOP="$ROOT/.dist-work/rpmbuild"
 OUT="${SYSTOP_RPM_OUT:-$ROOT/rpm-out}"
 
+# Release is optional packager input. RPM still requires the metadata field,
+# so neutral 0 is supplied automatically and omitted from package filenames.
+# Set SYSTOP_RPM_RELEASE only when a downstream package revision is needed.
+PKG_RELEASE="${SYSTOP_RPM_RELEASE:-$PKG_RELEASE}"
+
 command -v rpmbuild >/dev/null || { echo "rpmbuild not installed" >&2; exit 1; }
 mkdir -p "$TOP"/{BUILD,RPMS,SOURCES,SPECS,SRPMS,BUILDROOT} "$OUT"
 
@@ -48,7 +53,7 @@ find "$TOP/RPMS" -type f -name '*.rpm' -delete
 for arch in $ARCHES; do
     echo "== rpmbuild -bb --target $arch $SPEC =="
     rpmbuild --nodeps --define "_topdir $TOP" --define "pkg_version $PKG_VERSION" \
-        --target "$arch" -bb "$SPEC" \
+        --define "pkg_release $PKG_RELEASE" --target "$arch" -bb "$SPEC" \
         2>&1 | tee "$TOP/build-$arch.log"
 done
 
