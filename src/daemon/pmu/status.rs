@@ -592,10 +592,9 @@ fn format_rate(count: u64, uptime_secs: u64) -> String {
 
 fn format_avg_run(group: &SchedstatGroup, wake_count: u64) -> String {
     let actual_slices = wake_count + group.total_nonvoluntary;
-    if actual_slices > 0 {
-        format!("avg {}ns/slice", group.total_run_ns / actual_slices)
-    } else {
-        "N/A".to_string()
+    match group.total_run_ns.checked_div(actual_slices) {
+        Some(avg) => format!("avg {avg}ns/slice"),
+        None => "N/A".to_string(),
     }
 }
 

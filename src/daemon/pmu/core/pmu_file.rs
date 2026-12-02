@@ -160,8 +160,10 @@ impl EmbeddedDictReader {
                 return Ok(Some(u64::MAX));
             }
             let ips = region[pos + 16..data_end]
-                .chunks_exact(8)
-                .map(|b| u64::from_ne_bytes(b.try_into().unwrap()))
+                .as_chunks::<8>()
+                .0
+                .iter()
+                .map(|&b| u64::from_ne_bytes(b))
                 .collect();
             entries.insert(fingerprint, (nr, ips));
             Ok(Some(slot_size as u64))
@@ -193,8 +195,10 @@ impl EmbeddedDictReader {
             }
             if wanted.contains(&fingerprint) && !entries.contains_key(&fingerprint) {
                 let ips = region[pos + 16..data_end]
-                    .chunks_exact(8)
-                    .map(|b| u64::from_ne_bytes(b.try_into().unwrap()))
+                    .as_chunks::<8>()
+                    .0
+                    .iter()
+                    .map(|&b| u64::from_ne_bytes(b))
                     .collect();
                 entries.insert(fingerprint, (nr, ips));
             }
@@ -696,7 +700,7 @@ impl PmuFileHeader {
             anyhow::bail!(
                 "invalid PMU file magic: expected {:?}, got {:?}",
                 PMU_MAGIC,
-                &self.magic
+                self.magic
             );
         }
         if self.version < PMU_MIN_SUPPORTED_FORMAT_VERSION || self.version > PMU_FORMAT_VERSION {
@@ -1129,11 +1133,7 @@ pub fn calculate_file_layout(config: &FileLayoutConfig) -> FileLayout {
     let (chunk_index_offset, chunk_index_stride, chunk_index_total) = if config.chunk_size_kb > 0 {
         let chunk_bytes = config.chunk_size_kb * 1024;
         let chunk_slots = chunk_bytes / RING_SAMPLE_SLOT_SIZE as u64;
-        let chunks_per_ring = if chunk_slots > 0 {
-            slots_per_ring / chunk_slots
-        } else {
-            0
-        };
+        let chunks_per_ring = slots_per_ring.checked_div(chunk_slots).unwrap_or(0);
         // 16 B per chunk (two u64).
         let stride = align_to_page(chunks_per_ring * 16);
         let total = stride * num_numa;
@@ -2693,11 +2693,7 @@ impl SharedNumaRingWriter {
         // points to, so a reused file appends after the previous run's
         // data instead of restarting at chunk 0 and overwriting chunks
         // that `ring_head`-based consumers may still be reading.
-        let initial_chunk_hint = if chunk_slots > 0 {
-            initial_write_pos / chunk_slots
-        } else {
-            0
-        };
+        let initial_chunk_hint = initial_write_pos.checked_div(chunk_slots).unwrap_or(0);
 
         log::info!(
             "SharedNumaRingWriter NUMA {}: {} backend, ring_size={}, slots={}, \

@@ -707,8 +707,8 @@ pub(crate) fn decode_sample(body: &[u8], sample_type: u64) -> Result<DecodedSche
         let n = usize::try_from(u64::from_ne_bytes(take(8)?.try_into()?))?;
         let bytes = take(n.checked_mul(8).context("sched callchain overflow")?)?;
         depth = n.min(chain.len());
-        for (out, ip) in chain[..depth].iter_mut().zip(bytes.chunks_exact(8)) {
-            *out = u64::from_ne_bytes(ip.try_into()?);
+        for (out, &ip) in chain[..depth].iter_mut().zip(bytes.as_chunks::<8>().0) {
+            *out = u64::from_ne_bytes(ip);
         }
     }
     let n = u32::from_ne_bytes(take(4)?.try_into()?) as usize;

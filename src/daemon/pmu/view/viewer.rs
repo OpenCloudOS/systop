@@ -1711,18 +1711,10 @@ fn render_region(frame: &mut Frame, area: Rect, app: &App) {
     items.push(ListItem::new(Line::from("───")));
 
     let total = app.region_page.lines.len();
-    let shown = visible.len();
-    let pct = if total > 0 {
-        (scroll + shown) * 100 / total
-    } else {
-        0
-    };
+    let pct = (visible_end * 100).checked_div(total).unwrap_or(0);
     items.push(ListItem::new(Line::from(format!(
         "entries={}..{} / {}  ({}%)",
-        scroll,
-        scroll + shown,
-        total,
-        pct,
+        scroll, visible_end, total, pct,
     ))));
 
     for line in visible {
@@ -1769,11 +1761,7 @@ fn render_region_table(frame: &mut Frame, area: Rect, app: &App) {
     let scroll = app.region_page.scroll.min(total.saturating_sub(1));
     let table_height = chunks[1].height.saturating_sub(3).max(1) as usize;
     let visible_end = (scroll + table_height).min(total);
-    let pct = if total > 0 {
-        visible_end * 100 / total
-    } else {
-        0
-    };
+    let pct = (visible_end * 100).checked_div(total).unwrap_or(0);
 
     let mut info = vec![
         Line::from(format!(

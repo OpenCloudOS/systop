@@ -198,8 +198,10 @@ impl RawTaskRecords {
             return Vec::new();
         };
         bytes
-            .chunks_exact(std::mem::size_of::<TaskRecord>())
-            .filter_map(TaskRecord::from_bytes)
+            .as_chunks::<{ std::mem::size_of::<TaskRecord>() }>()
+            .0
+            .iter()
+            .filter_map(|bytes| TaskRecord::from_bytes(bytes))
             .filter(|record| record.id == id)
             .collect()
     }
@@ -247,8 +249,10 @@ pub(crate) fn read_mmap_slots_fifo(reader: &PmuFileReader) -> Result<Vec<MmapSlo
     }
 
     Ok(bytes
-        .chunks_exact(std::mem::size_of::<MmapSlot>())
-        .filter_map(MmapSlot::from_bytes)
+        .as_chunks::<{ std::mem::size_of::<MmapSlot>() }>()
+        .0
+        .iter()
+        .filter_map(|bytes| MmapSlot::from_bytes(bytes))
         .collect())
 }
 

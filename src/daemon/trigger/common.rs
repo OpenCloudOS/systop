@@ -130,10 +130,7 @@ impl CommFilter {
         {
             return false;
         }
-        if self.excludes.iter().any(|ex| comm.contains(ex.as_str())) {
-            return false;
-        }
-        true
+        !self.excludes.iter().any(|ex| comm.contains(ex.as_str()))
     }
 }
 

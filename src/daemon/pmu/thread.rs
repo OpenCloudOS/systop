@@ -369,7 +369,7 @@ impl<T> ThreadHandle<T> {
         if let Some(ref st) = stack {
             let peak = st.stack_high_water_mark();
             let size = st.stack_size();
-            let pct = if size > 0 { peak * 100 / size } else { 0 };
+            let pct = (peak * 100).checked_div(size).unwrap_or(0);
             log::info!(
                 "[stack-probe] thread '{}' peak={} bytes ({:.1} KiB) of {} KiB ({}%)",
                 self.name,

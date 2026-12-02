@@ -157,8 +157,10 @@ pub fn parse_page_forward(
                     continue;
                 }
                 let ips: Vec<u64> = buf[buf_off + 16..buf_off + slot_size]
-                    .chunks_exact(8)
-                    .map(|b| u64::from_ne_bytes(b.try_into().unwrap()))
+                    .as_chunks::<8>()
+                    .0
+                    .iter()
+                    .map(|&b| u64::from_ne_bytes(b))
                     .collect();
                 entries.push(DictEntry::Callchain {
                     offset: entry_offset,

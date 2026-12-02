@@ -20,11 +20,10 @@ pub static RUNNING: AtomicBool = AtomicBool::new(true);
 
 /// Install SIGTERM / SIGINT / SIGUSR1 signal handlers
 pub fn install_signal_handlers() -> Result<()> {
+    let handler = shutdown_handler as *const () as libc::sighandler_t;
     unsafe {
-        // SIGTERM handler
-        libc::signal(libc::SIGTERM, shutdown_handler as libc::sighandler_t);
-        // SIGINT handler (Ctrl+C)
-        libc::signal(libc::SIGINT, shutdown_handler as libc::sighandler_t);
+        libc::signal(libc::SIGTERM, handler);
+        libc::signal(libc::SIGINT, handler);
         // SIGUSR1: ignore (previously used for snapshot requests)
         libc::signal(libc::SIGUSR1, libc::SIG_IGN);
     }

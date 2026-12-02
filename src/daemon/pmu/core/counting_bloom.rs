@@ -241,10 +241,7 @@ impl CountingBloomFilter {
         }
         let positions = self.locate(fp);
         for pos in positions.iter().take(self.num_hashes) {
-            let _ =
-                self.slots[*pos as usize].fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
-                    if v < u8::MAX { Some(v + 1) } else { None }
-                });
+            update_counter(&self.slots[*pos as usize], |v| v.checked_add(1));
         }
     }
 
@@ -273,10 +270,7 @@ impl CountingBloomFilter {
         }
 
         for pos in positions.iter().take(self.num_hashes) {
-            let _ =
-                self.slots[*pos as usize].fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
-                    if v > 0 { Some(v - 1) } else { None }
-                });
+            update_counter(&self.slots[*pos as usize], |v| v.checked_sub(1));
         }
         true
     }
@@ -298,6 +292,17 @@ impl CountingBloomFilter {
             combined = combined.wrapping_add(h2);
         }
         out
+    }
+}
+
+#[inline]
+fn update_counter(slot: &AtomicU8, update: impl Fn(u8) -> Option<u8>) {
+    let mut value = slot.load(Ordering::Relaxed);
+    while let Some(next) = update(value) {
+        match slot.compare_exchange_weak(value, next, Ordering::Relaxed, Ordering::Relaxed) {
+            Ok(_) => break,
+            Err(observed) => value = observed,
+        }
     }
 }
 
