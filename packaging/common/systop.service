@@ -1,0 +1,28 @@
+[Unit]
+Description=systop system monitoring daemon
+Documentation=man:systop(1)
+After=network.target local-fs.target
+ConditionPathExists=/etc/systop/daemon.toml
+
+[Service]
+Type=forking
+PIDFile=/run/systop.pid
+ExecStart=/usr/bin/systop daemon start --config /etc/systop/daemon.toml
+ExecStop=/usr/bin/systop daemon stop
+Restart=on-failure
+RestartSec=10
+TimeoutStartSec=60
+Nice=19
+CPUSchedulingPolicy=idle
+CPUQuota=10%
+
+# PMU, MSR and eBPF access require root; do not drop privileges here.
+User=root
+Group=root
+
+StateDirectory=systop
+LogsDirectory=systop
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

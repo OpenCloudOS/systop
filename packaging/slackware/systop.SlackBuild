@@ -1,0 +1,63 @@
+#!/bin/sh
+# SlackBuild for systop. The release tarball carries vendored crates so the
+# build is offline. Run as root in the directory with the tarball + slack-desc.
+# Licensed GPL-3.0-or-later; see the LICENSE file.
+
+PRGNAM=systop
+VERSION=${VERSION:-1.0.0}
+BUILD=${BUILD:-1}
+TAG=${TAG:-_SBo}
+
+if [ -z "$ARCH" ]; then
+  case "$(uname -m)" in
+    x86_64)  ARCH=x86_64 ;;
+    aarch64) ARCH=aarch64 ;;
+    *) echo "unsupported arch: $(uname -m)" >&2; exit 1 ;;
+  esac
+fi
+
+CWD=$(pwd)
+TMP=${TMP:-/tmp/SBo}
+PKG=$TMP/package-$PRGNAM
+OUTPUT=${OUTPUT:-/tmp}
+
+set -e
+rm -rf "$PKG"
+mkdir -p "$TMP" "$PKG" "$OUTPUT"
+cd "$TMP"
+rm -rf "$PRGNAM-$VERSION"
+tar xvf "$CWD/$PRGNAM-$VERSION.tar.xz"
+cd "$PRGNAM-$VERSION"
+chown -R root:root .
+chmod -R u+w,go+r-w,a-s .
+
+export CARGO_HOME="$TMP/.cargo-home"
+export CARGO_NET_OFFLINE=true
+mkdir -p "$CARGO_HOME"
+cargo build --profile release-nosym --offline --locked
+
+install -Dm 755 "target/release-nosym/$PRGNAM" "$PKG/usr/bin/$PRGNAM"
+install -Dm 644 packaging/common/daemon.toml "$PKG/etc/systop/daemon.toml.new"
+install -Dm 644 packaging/common/systop.service \
+    "$PKG/usr/lib/systemd/system/$PRGNAM.service"
+install -Dm 644 packaging/common/systop.tmpfiles.conf \
+    "$PKG/usr/lib/tmpfiles.d/$PRGNAM.conf"
+install -Dm 644 packaging/common/systop.logrotate "$PKG/etc/logrotate.d/$PRGNAM.new"
+install -Dm 644 packaging/common/systop.1 "$PKG/usr/man/man1/$PRGNAM.1"
+install -Dm 644 packaging/common/systop.bash \
+    "$PKG/usr/share/bash-completion/completions/$PRGNAM"
+install -Dm 644 packaging/common/systop.fish \
+    "$PKG/usr/share/fish/vendor_completions.d/$PRGNAM.fish"
+
+gzip -9 "$PKG/usr/man/man1/$PRGNAM.1"
+
+mkdir -p "$PKG/usr/doc/$PRGNAM-$VERSION"
+cp -a README.md config-perf.toml config-virt.toml LICENSE "$PKG/usr/doc/$PRGNAM-$VERSION/"
+cat "$CWD/$PRGNAM.info" > "$PKG/usr/doc/$PRGNAM-$VERSION/$PRGNAM.info" 2>/dev/null || true
+
+mkdir -p "$PKG/install"
+cat "$CWD/slack-desc" > "$PKG/install/slack-desc"
+cat "$CWD/doinst.sh" > "$PKG/install/doinst.sh"
+
+cd "$PKG"
+/sbin/makepkg -l y -c n "$OUTPUT/$PRGNAM-$VERSION-$ARCH-$BUILD$TAG.txz"

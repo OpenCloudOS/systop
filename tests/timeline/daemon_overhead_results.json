@@ -1,0 +1,247 @@
+{
+  "status": "measured_on_this_host_not_a_production_guarantee",
+  "host": {
+    "cpu_count": 32
+  },
+  "build": "release, target/x86_64-unknown-linux-musl",
+  "method": "same daemon config except [pmu].timeline and live_dwarf_unwind; each case: start daemon, 6s warmup, 15s with only the machine background load, then controlled workloads (single CPU and 8 CPUs), then graceful stop",
+  "workload": "tests/timeline/workload.c pingpong: two threads, pipe round trip, ~500k context switches/s/CPU",
+  "cases": {
+    "none": {
+      "single_cpu_iterations_per_s": 254430.05917745558,
+      "single_cpu_mean_iteration_ns": 3930.353210752259,
+      "eight_cpu_iterations_per_s": 1448364.75,
+      "idle_daemon_core_fraction": 0.0,
+      "workload_daemon_core_fraction": 0.0,
+      "idle_timeline_slots_per_s": 0.0,
+      "workload_timeline_slots_per_s": 0.0,
+      "idle_timeline_lost_delta": 0.0,
+      "workload_timeline_lost_delta": 0.0,
+      "timeline_slots_total": 0.0,
+      "timeline_lost_total": 0.0,
+      "workload_system_ctxt_per_s": 0.0,
+      "idle_system_ctxt_per_s": 36613.0,
+      "daemon_rss_kb": 0.0,
+      "daemon_open_fds": 0.0,
+      "single_cpu_throughput_change_vs_no_daemon": 0.0,
+      "eight_cpu_throughput_change_vs_no_daemon": 0.0
+    },
+    "off": {
+      "single_cpu_iterations_per_s": 245271.43868214032,
+      "single_cpu_mean_iteration_ns": 4077.1155637732063,
+      "eight_cpu_iterations_per_s": 1426397.0,
+      "idle_daemon_core_fraction": 0.004,
+      "workload_daemon_core_fraction": 0.0117,
+      "idle_timeline_slots_per_s": 0.0,
+      "workload_timeline_slots_per_s": 0.0,
+      "idle_timeline_lost_delta": 0.0,
+      "workload_timeline_lost_delta": 0.0,
+      "timeline_slots_total": 0.0,
+      "timeline_lost_total": 0.0,
+      "workload_system_ctxt_per_s": 1345456.0,
+      "idle_system_ctxt_per_s": 25539.0,
+      "daemon_rss_kb": 2371388.0,
+      "daemon_open_fds": 123.0,
+      "single_cpu_throughput_change_vs_no_daemon": -0.035996613469823746,
+      "eight_cpu_throughput_change_vs_no_daemon": -0.015167277441680338
+    },
+    "on": {
+      "single_cpu_iterations_per_s": 120653.12934687066,
+      "single_cpu_mean_iteration_ns": 8288.222654590738,
+      "eight_cpu_iterations_per_s": 636438.25,
+      "idle_daemon_core_fraction": 0.04,
+      "workload_daemon_core_fraction": 0.9134,
+      "idle_timeline_slots_per_s": 101556.0,
+      "workload_timeline_slots_per_s": 1730700.0,
+      "idle_timeline_lost_delta": 0.0,
+      "workload_timeline_lost_delta": 89998.0,
+      "timeline_slots_total": 0.0,
+      "timeline_lost_total": 0.0,
+      "workload_system_ctxt_per_s": 619165.0,
+      "idle_system_ctxt_per_s": 40569.0,
+      "daemon_rss_kb": 2475284.0,
+      "daemon_open_fds": 251.0,
+      "single_cpu_throughput_change_vs_no_daemon": -0.5257905856842192,
+      "eight_cpu_throughput_change_vs_no_daemon": -0.5605815109764305
+    },
+    "on-dwarf": {
+      "single_cpu_iterations_per_s": 69183.68081631919,
+      "single_cpu_mean_iteration_ns": 14454.27575116989,
+      "eight_cpu_iterations_per_s": 639331.75,
+      "idle_daemon_core_fraction": 28.4147,
+      "workload_daemon_core_fraction": 27.3137,
+      "idle_timeline_slots_per_s": 0.0,
+      "workload_timeline_slots_per_s": 0.0,
+      "idle_timeline_lost_delta": 0.0,
+      "workload_timeline_lost_delta": 0.0,
+      "timeline_slots_total": 0.0,
+      "timeline_lost_total": 0.0,
+      "workload_system_ctxt_per_s": 309672.0,
+      "idle_system_ctxt_per_s": 28851.0,
+      "daemon_rss_kb": 3886252.0,
+      "daemon_open_fds": 265.0,
+      "single_cpu_throughput_change_vs_no_daemon": -0.7280836979719203,
+      "eight_cpu_throughput_change_vs_no_daemon": -0.5585837407324363
+    },
+    "on-small": {
+      "single_cpu_iterations_per_s": 123543.90734206948,
+      "single_cpu_mean_iteration_ns": 8094.288269766238,
+      "eight_cpu_iterations_per_s": 647119.5,
+      "idle_daemon_core_fraction": 0.0393,
+      "workload_daemon_core_fraction": 0.8278,
+      "idle_timeline_slots_per_s": 102388.0,
+      "workload_timeline_slots_per_s": 1755760.0,
+      "idle_timeline_lost_delta": 0.0,
+      "workload_timeline_lost_delta": 21.0,
+      "timeline_slots_total": 0.0,
+      "timeline_lost_total": 0.0,
+      "workload_system_ctxt_per_s": 624106.0,
+      "idle_system_ctxt_per_s": 41055.0,
+      "daemon_rss_kb": 2478512.0,
+      "daemon_open_fds": 251.0,
+      "single_cpu_throughput_change_vs_no_daemon": -0.5144288071092176,
+      "eight_cpu_throughput_change_vs_no_daemon": -0.5532068147888851
+    }
+  },
+  "cpu_bound_case": {
+    "method": "four python busy loops pinned to CPU 28-31, 4s, measured with daemon timeline off and on",
+    "off_iterations_per_s": 27843284,
+    "on_iterations_per_s": 28648384,
+    "off_daemon_core_fraction": 0.0024,
+    "on_daemon_core_fraction": 0.0147,
+    "note": "difference is within run-to-run noise; no measurable regression when the load rarely switches"
+  },
+  "retention": {
+    "measured_512mb_ring_retained_window_s": 6.8,
+    "measured_ring_wrapped": true,
+    "stress_bytes_per_s": 55382411,
+    "idle_bytes_per_s_estimate": 3249792.0,
+    "derived_8gb_ring_retained_minutes_idle": 42.0129452387517,
+    "derived_8gb_ring_retained_minutes_stress": 2.465283306884804,
+    "note": "derived values are extrapolations from the measured slot rate, not direct observations"
+  },
+  "limits": [
+    "one run per case except timeline on, which was repeated and reproduced within ~1%",
+    "the host had other background load during every phase; system-wide numbers carry that noise",
+    "workload is deliberately extreme in switch rate; cost scales with switch rate, not CPU utilisation",
+    "no P99 latency instrumentation; only mean per-iteration time from the workload",
+    "live_dwarf_unwind=true lost most events in this run and should not be treated as usable",
+    "ring reuse, restart downtime GAP and real D-state workloads were not part of this measurement"
+  ],
+  "attribution": {
+    "method": "temporary env gate selecting which per-CPU perf streams to open (removed afterwards, source restored); 2x2 over {switch, S/D+stack} x {wakeup}, plus callchain-off, stack-depth-16 and pernuma reader topology",
+    "metric": "single CPU ping-pong throughput change vs no daemon; daemon CPU as fraction of one core during the workload window",
+    "cases": {
+      "pmu_off_timeline": {
+        "single_change": -0.036,
+        "daemon_core": 0.0117,
+        "slots_per_s": 0,
+        "open_fds": 123
+      },
+      "switch_only": {
+        "single_change": -0.147,
+        "daemon_core": 0.0396,
+        "slots_per_s": 104410,
+        "open_fds": 155
+      },
+      "switch_plus_wakeup": {
+        "single_change": -0.3306,
+        "daemon_core": 0.4406,
+        "slots_per_s": 975524,
+        "open_fds": 219
+      },
+      "switch_plus_stack": {
+        "single_change": -0.348,
+        "daemon_core": 0.6643,
+        "slots_per_s": 1790015,
+        "open_fds": 187
+      },
+      "stack_no_callchain": {
+        "single_change": -0.327,
+        "daemon_core": 0.4823,
+        "slots_per_s": 1727868,
+        "open_fds": 187,
+        "lost": 485786
+      },
+      "stack_depth_16": {
+        "single_change": -0.3607,
+        "daemon_core": 0.6694,
+        "slots_per_s": 1751265,
+        "open_fds": 187
+      },
+      "full": {
+        "single_change": -0.5018,
+        "daemon_core": 0.792,
+        "slots_per_s": 1849114,
+        "open_fds": 251
+      },
+      "full_pernuma": {
+        "single_change": -0.4894,
+        "daemon_core": 0.8513,
+        "slots_per_s": 2051922,
+        "open_fds": null,
+        "eight_cpu_gain_vs_full": 0.2098,
+        "idle_daemon_core": 0.2527,
+        "workload_lost": 428267,
+        "daemon_threads": 5
+      }
+    },
+    "marginal_cost_points": {
+      "non_SD_switch_stream": 0.111,
+      "wakeup_and_wakeup_new": 0.184,
+      "SD_switch_with_callchain": 0.201,
+      "of_which_callchain_only": 0.021,
+      "note": "marginal losses are additive within ~1 point of the measured full case"
+    },
+    "findings": [
+      "wakeup events are about 90 percent of the slot volume but only about a third of the throughput loss",
+      "the S/D switch stream is the single most expensive fd; the kernel callchain inside it is only about 10 percent of that stream cost",
+      "limiting callchain depth to 16 changed nothing measurable, so depth capping is not a useful lever here",
+      "pernuma reader topology improved eight CPU throughput by about 21 percent but raised idle daemon CPU from 3.5 percent to 25 percent of a core and introduced 428k lost events",
+      "callchain-off showed 485k lost events while the callchain-on run lost none; this is unexplained and needs a repeat before being used"
+    ],
+    "limits": [
+      "stream selection changes which events exist, not only how much they cost: with the stack stream off, S/D switches are not recorded at all",
+      "wakeup versus wakeup_new were not separated; wakeup_new volume is expected to be small on this workload but was not measured",
+      "one run per configuration; the machine carried other background load"
+    ]
+  },
+  "pid_filter": {
+    "method": "gated workload (starts only after the daemon is ready); four streams attached in every mode; never = unsatisfiable filter, pid = filter restricted to the workload tids, full = unfiltered, none = no daemon. All four measured in the same harness because cross-harness baselines differed by about 11 percent.",
+    "single_workload": {
+      "none_iters_per_s": 226521,
+      "never_filter_change": -0.0253,
+      "pid_filter_change": -0.3567,
+      "full_change": -0.4712,
+      "never_daemon_core_fraction": 0.005,
+      "pid_daemon_core_fraction": 0.1975,
+      "full_daemon_core_fraction": 0.2625,
+      "pid_workload_slots_per_s": 688071,
+      "full_workload_slots_per_s": 787287,
+      "never_workload_slots_per_s": 0,
+      "idle_daemon_core_fraction": {
+        "pid": 0.0064,
+        "never": 0.0071
+      }
+    },
+    "eight_workloads": {
+      "pid_iters_per_s": 709784,
+      "pid_change_vs_bench_none": -0.5099,
+      "pid_daemon_core_fraction": 1.5545,
+      "pid_workload_slots_per_s": 3076278,
+      "note": "bench.sh full eight CPU change was -0.539 in the same comparison frame"
+    },
+    "findings": [
+      "fixed floor is small: four streams attached with an unsatisfiable filter cost only about 2.5 percent throughput in this harness and 0.005 core",
+      "this corrects the earlier cross-harness estimate of a 25 to 35 percent floor; that estimate was wrong",
+      "pid filtering removes essentially all cost of unrelated processes: idle-period slots went to zero and idle daemon CPU fell from 0.035 to 0.006 core",
+      "the target process own event cost cannot be filtered away: with the workload itself as the dominant switch source, throughput only recovered from -47.1 percent to -35.7 percent",
+      "an eight term OR filter did not show a cost explosion, but this was one run and the filter length effect deserves a dedicated sweep"
+    ],
+    "limits": [
+      "single run per mode",
+      "the gated harness baseline is about 11 percent lower than the bench.sh baseline, so only within-harness comparisons are used",
+      "thread level filters were applied to tids of the workload main threads; a real per-pid feature would need to follow forks and threads over time, which a static kernel filter cannot do without reattaching"
+    ]
+  }
+}

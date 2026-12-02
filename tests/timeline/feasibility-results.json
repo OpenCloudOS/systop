@@ -1,0 +1,69 @@
+{
+  "status": "initial_cli_results_superseded_by_prototype_results",
+  "followup_results": "prototype_results.json",
+  "kernel": "5.4.241-1 (distro kernel)",
+  "perf": "5.4.241-1 (distro build)",
+  "scope": "local single CPU 31; bounded test workload only; not an implemented systop collector benchmark",
+  "capture": {
+    "method": "perf sched:sched_switch tracepoint, period 1, CLOCK_MONOTONIC",
+    "stack_filter": "prev_comm matches workload and prev_state == 1",
+    "preempt_report_bit": 256,
+    "sleep_samples_8192_bytes": 1874,
+    "sleep_samples_512_bytes": 188,
+    "sleep_tid_mismatches": 0,
+    "sleep_samples_with_kernel_and_block_a_block_b_block_c_main_frames": 2062,
+    "high_frequency_stack_samples_per_trial": [13498, 14164, 11712],
+    "high_frequency_stack_samples_all_reported_state": 1,
+    "high_frequency_lost_records_in_saved_trials": 0,
+    "high_frequency_throttle_records_in_saved_trials": 0,
+    "unavailable_sample_tid_on_exit_per_state_trial": 1,
+    "unavailable_tid_value": 4294967295,
+    "unavailable_tid_handling": "reported separately; RAW prev_pid remains available, no stack is assigned from an unavailable sample identity",
+    "limitations": [
+      "D-state capture not validated with a real D-state workload",
+      "project's own RAW reader and DWARF unwinder not yet exercised",
+      "perf CLI recorded register mask 0xff0fff; project currently uses 0x1c0",
+      "512-byte snapshot recovered this known workload, not a general user-stack completeness guarantee"
+    ]
+  },
+  "no_data_file_stream_benchmark": {
+    "method": "three 0.2-second trials per scenario, same-CPU two-thread pipe ping-pong; perf output streamed to a byte counter instead of a data file",
+    "baseline_mean_iterations_per_second": 250788.80387455272,
+    "baseline_mean_context_switches_per_second": 501587.6040505324,
+    "scenarios": [
+      {
+        "name": "state_only",
+        "mean_iterations_per_second": 204195.70714976522,
+        "throughput_reduction_vs_baseline": 0.18578619142860087,
+        "raw_stream_decimal_MB_per_second": 55.43921071671613
+      },
+      {
+        "name": "S_entry_stack_512_bytes",
+        "mean_iterations_per_second": 178280.8282874097,
+        "throughput_reduction_vs_baseline": 0.2891,
+        "raw_stream_decimal_MB_per_second": 183.2411287038341
+      },
+      {
+        "name": "S_entry_stack_1024_bytes",
+        "mean_iterations_per_second": 173393.58300999194,
+        "throughput_reduction_vs_baseline": 0.3086,
+        "raw_stream_decimal_MB_per_second": 267.5350672372811
+      },
+      {
+        "name": "S_entry_stack_8192_bytes",
+        "mean_iterations_per_second": 151014.03650702958,
+        "throughput_reduction_vs_baseline": 0.3978437865887807,
+        "raw_stream_decimal_MB_per_second": 1317.2977635965312
+      }
+    ],
+    "limitations": [
+      "short single-CPU trials, not a multi-CPU steady-state performance guarantee",
+      "includes perf CLI, mmap draining, pipe transport and consumer costs",
+      "not a complete timeline configuration: wakeup collection and simultaneous state-plus-stack streams absent",
+      "raw stream includes perf metadata and user-stack snapshots; not projected deduplicated .pmu disk throughput",
+      "no P99 latency, final daemon RSS or cross-CPU scalability measurement yet",
+      "one initial 1-second 8192-byte trial hit the 512MiB file limit and was explicitly excluded from completed-trial comparisons"
+    ]
+  },
+  "next_gate": "Agree on acceptable worst-case overhead and snapshot/stack-coverage tradeoff before changing the production collector or .pmu format; retain perf and do not silently sample away state transitions or drop the user-stack requirement."
+}

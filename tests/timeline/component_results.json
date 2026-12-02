@@ -1,0 +1,74 @@
+{
+  "implementation": "pmu timeline, version 20 typed slots in the existing ring",
+  "kernel": "5.4.241-1 (distro kernel)",
+  "timeline_config": "[pmu] timeline, defaults to false",
+  "live_component_checks": [
+    {
+      "scenario": "timeline disabled, sleep for one second",
+      "build": "debug",
+      "open_fd_count": 111,
+      "target_switch_out": 0,
+      "target_switch_in": 0,
+      "target_wakeup": 0,
+      "timeline_slots": 0,
+      "timeline_lost": 0,
+      "result": "passed"
+    },
+    {
+      "scenario": "timeline enabled, sleep for one second",
+      "build": "debug",
+      "open_fd_count": 239,
+      "additional_fds": 128,
+      "cpu_count": 32,
+      "sched_fds_per_cpu": 4,
+      "target_switch_out": 938,
+      "target_switch_in": 938,
+      "target_wakeup": 936,
+      "timeline_slots": 87896,
+      "timeline_lost": 0,
+      "kernel_entry_stack_reference_present": true,
+      "svg_export": "passed",
+      "state_ledger_continuity": "passed",
+      "result": "passed"
+    },
+    {
+      "scenario": "timeline enabled, two-thread pipe ping-pong for one second",
+      "build": "release",
+      "open_fd_count": 239,
+      "workload_iterations": 47804,
+      "workload_voluntary_context_switches": 95092,
+      "workload_involuntary_context_switches": 261,
+      "timeline_slots": 530833,
+      "timeline_lost": 0,
+      "ring_total_mb": 16,
+      "ring_wrapped": true,
+      "retained_target_switch_out": 16468,
+      "retained_target_switch_in": 16404,
+      "retained_target_wakeup": 16396,
+      "svg_export": "passed",
+      "svg_real_script_interaction": "passed",
+      "result": "passed"
+    }
+  ],
+  "regression_checks": {
+    "library_tests_passed": 527,
+    "binary_tests_passed": 533,
+    "ignored_tests_each": 4,
+    "v19_read_only_compatibility": "passed",
+    "cpu_conversion_and_pid_stats_type_isolation": "passed",
+    "mixed_chunk_out_of_order_time_index_and_partial_tail_clear": "passed",
+    "pmu_only_no_default_features_build": "passed",
+    "synthetic_svg_script_interactions": "passed",
+    "live_svg_script_interactions": "passed",
+    "release_build": "passed"
+  },
+  "limits": [
+    "No service deployment or remote host operations; live tests started only the isolated PMU component and wrote files inside the workspace.",
+    "Live tests used live_dwarf_unwind=false; earlier prototype dual-stack checks are recorded separately, not claimed as final-production dual-stack stress validation.",
+    "Real D-state workload, P99 application latency and multi-CPU steady-state overhead benchmarks remain unmeasured.",
+    "Reported lost=0 does not imply unlimited retention; the bounded ring overwrote earlier events in the high-frequency trial.",
+    "Reports currently display raw callchain addresses with kernel/user context labels, not historical function-name symbolization.",
+    "SVG script tests use a DOM stub; no browser screenshot validation was possible because agent-browser was not in PATH.",
+    "CPU and stack coverage depend on the collected and retained samples; missing references are shown rather than filled in."
+  ]
+}

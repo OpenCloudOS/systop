@@ -1,0 +1,20 @@
+/target
+# Cargo.lock is tracked on purpose: distro builds must be reproducible
+# (cargo build --locked) and cargo publish includes it for binary crates.
+*.swp
+*.swo
+*~
+.DS_Store
+/test-reports
+/tmp-bench
+
+# Release artifacts (built by packaging/scripts/make-dist.sh)
+/dist
+/.dist-work
+
+# Built RPM packages (packaging/scripts/build-rpm.sh output)
+/rpm-out
+
+# Local test artifacts
+/tests/convert-perf/.last_run
+/tests/dwarf/dwarf_test

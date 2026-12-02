@@ -1,0 +1,122 @@
+{
+  "status": "prototype_measured_not_ready_for_production",
+  "decision": "Prototype only; no production collector integration at this stage.",
+  "kernel": "5.4.241-1 (distro kernel)",
+  "scope": "release test-only Rust prototype; selected CPU 31 system-wide capture; collector pinned to CPU 30; controlled x86_64 no-frame-pointer workload",
+  "reused": [
+    "existing MmapRingBuffer raw-event reader",
+    "new_sampling_attr and perf_event_open",
+    "DwarfUnwinder with register mask 0x1c0",
+    "CallchainFingerprint"
+  ],
+  "capture_events": [
+    "sched_switch lightweight state records",
+    "sched_wakeup",
+    "sched_wakeup_new",
+    "sched_switch filtered S/D entry kernel callchain and user snapshot",
+    "cpu-clock at 99 Hz with stack material"
+  ],
+  "filters": {
+    "entry": "prev_pid > 0 && (prev_state == 1 || prev_state == 2)",
+    "partition_complement": "prev_pid == 0 || (prev_state != 1 && prev_state != 2)",
+    "rejected_on_this_kernel": "prev_pid > 0 && (prev_state & 3) != 0",
+    "rejected_error": "EPERM also reproduced with perf CLI",
+    "boundary": "Only exact S/D report states 1 and 2 tested; not a general report-state decoder or mixed-state stack coverage guarantee."
+  },
+  "normal_workload_validation": {
+    "sleep_seconds": 0.5,
+    "snapshot_bytes": 8192,
+    "target_entry_samples": 469,
+    "target_samples_with_kernel_and_user_stack": 469,
+    "observed_user_frames_per_target_sample": 7,
+    "verified_first_stack_contains": ["block_c", "block_b", "block_a", "main"],
+    "target_missing_snapshot": 0,
+    "target_unwind_failures": 0,
+    "lost": 0,
+    "wakeup_target_not_current_count": 476,
+    "yield_entry_stack_samples": 0,
+    "yield_cpu_samples": 49,
+    "cross_stream_timestamp_max_difference_ns": 29936,
+    "correlation_boundary": "Same event on separate perf fds has different timestamps. Ordered RAW tuple comparison was used only to validate no-loss captures; this is not a robust production event identity under losses."
+  },
+  "kernel_only_callchain_validation": {
+    "method": "sleep workload 0.5s, snapshot 8192, entry stream requested PERF_SAMPLE_CALLCHAIN only; no PERF_SAMPLE_REGS_USER and no PERF_SAMPLE_STACK_USER, matching live_dwarf_unwind disabled",
+    "entry_stack_events": 576,
+    "target_entry_samples": 470,
+    "target_samples_with_any_user_frames": 470,
+    "observed_user_frames_per_target_sample": 3,
+    "sample_user_addresses": [140719887105525, 140728047709018, 7453010347569407341],
+    "address_assessment": "first address is in a library range, second is a stack range, third is far outside sane text; with known workload symbols main=0x400b80, block_c=0x401280, block_b=0x401330, block_a=0x401350",
+    "conclusion": "Kernel-only callchain does contain user addresses for this workload, but they are not recovered as the real no-frame-pointer call chain; treat as unreliable user stack.",
+    "lost": 0,
+    "boundary": "single controlled workload and one kernel; not a general guarantee about other binaries or kernels"
+  },
+  "high_frequency_trials": {
+    "method": "three sequential 0.2-second pipe ping-pong trials per scenario; 512-byte user snapshots; no .pmu persistence; all-system capture on one CPU, only controlled workload stacks unfolded",
+    "baseline_mean_iterations_per_second": 251898.3078878514,
+    "baseline_context_switch_rate_approx_per_second": 503796,
+    "scenarios": [
+      {
+        "name": "state_switch_wakeup_wakeup_new",
+        "valid_trials": [true, true, true],
+        "mean_iterations_per_second": 172854.3580350085,
+        "mean_throughput_reduction": 0.31379309577591263,
+        "mean_collector_thread_cpu_percent_during_capture_and_drain": 27.55474052366415,
+        "mean_input_decimal_MB_per_workload_second": 60.05213118306156,
+        "lost_per_trial": [0, 0, 0]
+      },
+      {
+        "name": "overlapping_state_and_entry_stack_material_plus_cpu_clock",
+        "valid_trials": [true, true, true],
+        "mean_iterations_per_second": 156003.2851043782,
+        "mean_throughput_reduction": 0.3806894281567266,
+        "mean_collector_thread_cpu_percent_during_capture_and_drain": 30.5587171294394,
+        "mean_input_decimal_MB_per_workload_second": 166.06057376449573,
+        "lost_per_trial": [0, 0, 0]
+      },
+      {
+        "name": "overlapping_streams_with_synchronous_existing_dwarf_unwind",
+        "valid_trials": [false, false, false],
+        "lost_entry_stack_records_per_trial": [20857, 20808, 20715],
+        "received_target_entry_samples_per_trial": [6301, 6323, 6277],
+        "observed_target_user_frames": [6],
+        "mean_collector_thread_cpu_percent_during_capture_and_drain": 99.75448736504342,
+        "mean_iterations_per_second": 135519.40686794964,
+        "warning": "Invalid captures; lower received bandwidth cannot be claimed as an optimization."
+      },
+      {
+        "name": "mutually_exclusive_switch_streams_with_stack_material_plus_cpu_clock",
+        "valid_trials": [true, true, true],
+        "mean_iterations_per_second": 158390.08359346286,
+        "mean_throughput_reduction": 0.3712141819389263,
+        "mean_collector_thread_cpu_percent_during_capture_and_drain": 24.225969267043478,
+        "mean_input_decimal_MB_per_workload_second": 152.12710618913286,
+        "received_target_entry_samples_per_trial": [31736, 31665, 31637],
+        "lost_per_trial": [0, 0, 0],
+        "benefit": "Each switch captured by only one fd; entry event itself contains prev/next/state and can generate both thread records without cross-stream stack pairing."
+      },
+      {
+        "name": "mutually_exclusive_streams_with_synchronous_existing_dwarf_unwind",
+        "valid_trials": [false, false, false],
+        "lost_entry_stack_records_per_trial": [24377, 24392, 24643],
+        "received_target_entry_samples_per_trial": [6632, 6542, 6501],
+        "observed_target_user_frames": [5, 6],
+        "mean_collector_thread_cpu_percent_during_capture_and_drain": 99.82947946496044,
+        "mean_iterations_per_second": 127491.63935865425,
+        "warning": "Lost entry samples also lose state transitions in partitioned topology; production integration is not valid."
+      }
+    ]
+  },
+  "limitations": [
+    "Short single-CPU trials, not a multi-CPU steady-state or SLA guarantee.",
+    "Input and quality counters include reported outside-workload-window records; ordered stream correlation is clipped to the workload's monotonic start/finish timestamps.",
+    "Prototype carries per-event validation and timing overhead, so these numbers are not final systop daemon overhead.",
+    "Collector thread CPU is not total perf kernel-path CPU; workload CPU includes both workload threads.",
+    "No persistence, stack dictionary arena writes, lifecycle sideband, mapping invalidation, historical SVG or D-state fixture validation.",
+    "Only controlled workload stacks are unfolded; cannot claim full all-system symbol/unwind cost.",
+    "Received user frames do not prove every user stack is complete; 512 bytes may truncate other programs.",
+    "All trials use per-stream 1MiB perf input buffers with 64KiB notification watermark and bounded batches.",
+    "Current DwarfUnwinder scans .eh_frame entries on every frame; no indexed CFI cache or asynchronous unwind path was implemented in this prototype."
+  ],
+  "next_step": "Discuss a narrowly scoped indexed-CFI or bounded asynchronous-unwind prototype, still using perf and existing storage, before changing production .pmu format or collector. Do not hide lost records, omit state transitions or downgrade required user stacks."
+}

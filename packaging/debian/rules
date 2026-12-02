@@ -1,0 +1,39 @@
+#!/usr/bin/make -f
+# Uses the vendored crates shipped inside the release source tarball, so the
+# build is fully offline and reproducible.
+
+export DH_VERBOSE = 1
+export CARGO_HOME = $(CURDIR)/debian/cargo-home
+export CARGO_NET_OFFLINE = true
+
+%:
+	dh $@
+
+override_dh_auto_configure:
+	mkdir -p $(CURDIR)/debian/cargo-home
+
+override_dh_auto_build:
+	cargo build --profile release-nosym --offline --locked
+
+override_dh_auto_install:
+	install -Dpm 755 target/release-nosym/systop debian/systop/usr/bin/systop
+	install -Dpm 644 packaging/common/daemon.toml debian/systop/etc/systop/daemon.toml
+	install -Dpm 644 packaging/common/systop.tmpfiles.conf debian/systop/usr/lib/tmpfiles.d/systop.conf
+	install -Dpm 644 packaging/common/systop.logrotate debian/systop/etc/logrotate.d/systop
+	install -Dpm 644 packaging/common/systop.1 debian/systop/usr/share/man/man1/systop.1
+	install -Dpm 644 packaging/common/systop.bash debian/systop/usr/share/bash-completion/completions/systop
+	install -Dpm 644 packaging/common/systop.zsh debian/systop/usr/share/zsh/vendor-completions/_systop
+	install -Dpm 644 packaging/common/systop.fish debian/systop/usr/share/fish/vendor_completions.d/systop.fish
+
+# The daemon writes .dat/.pmu files to /var/log/systop, so do not enable it
+# automatically on install. The admin opts in after reviewing the config.
+override_dh_installsystemd:
+	dh_installsystemd --no-enable
+
+override_dh_auto_test:
+	cargo test --offline --locked
+
+# release-nosym is already stripped, so dh_strip finds no debug symbols and
+# does not create an empty -dbgsym package. No override needed.
+# The systemd unit comes from debian/systop.service via dh_installsystemd;
+# tmpfiles/logrotate/man/completions are installed explicitly above.

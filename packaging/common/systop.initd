@@ -1,0 +1,27 @@
+#!/sbin/openrc-run
+# OpenRC init script for systop (Alpine / Gentoo).
+
+name="systop"
+description="systop system monitoring daemon"
+command="/usr/bin/systop"
+command_args="daemon start --config /etc/systop/daemon.toml"
+pidfile="/run/systop.pid"
+command_user="root"
+output_log="/var/log/systop/init.log"
+error_log="/var/log/systop/init.log"
+
+depend() {
+    need localmount
+    after bootmisc
+    use logger
+}
+
+start_pre() {
+    checkpath --directory --mode 0750 --owner root:root /var/log/systop
+}
+
+stop() {
+    ebegin "Stopping ${name}"
+    "${command}" daemon stop
+    eend $?
+}

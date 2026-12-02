@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+  <maintainer type="person">
+    <email>blingxue@tencent.com</email>
+    <name>blingxue</name>
+  </maintainer>
+  <upstream>
+    <remote-id type="generic">https://github.com/OpenCloudOS/systop</remote-id>
+  </upstream>
+  <use>
+    <flag name="pmu">Enable perf_event PMU sampling support at runtime (no build-time effect)</flag>
+  </use>
+</pkgmetadata>

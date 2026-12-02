@@ -1,0 +1,76 @@
+# Contributor: blingxue <blingxue@tencent.com>
+# Alpine package. musl is the native libc here, so the release profile
+# produces a small, mostly-static binary without a cross toolchain.
+
+pkgname=systop
+pkgver=1.0.0
+pkgrel=0
+pkgdesc="High-performance Linux system monitoring tool"
+url="https://github.com/OpenCloudOS/systop"
+arch="x86_64 aarch64"
+license="GPL-3.0-or-later"
+options="!check"  # tests need a writable /proc environment; enable with care
+makedepends="cargo rust gcc musl-dev"
+install="$pkgname.pre-install"
+subpackages="$pkgname-doc $pkgname-openrc $pkgname-bash-completion $pkgname-zsh-completion $pkgname-fish-completion"
+source="$pkgname-$pkgver.tar.xz::https://FIXME-RELEASE-HOST/systop/$pkgname-$pkgver.tar.xz"
+builddir="$srcdir/$pkgname-$pkgver"
+
+# rust >= 1.88 is required; on older Alpine releases use the -bin APKBUILD
+# variant or a backported toolchain.
+
+build() {
+    cd "$builddir"
+    export CARGO_HOME="$builddir/.cargo-home"
+    export CARGO_NET_OFFLINE=true
+    mkdir -p "$CARGO_HOME"
+    cargo build --profile release-nosym --offline --locked
+}
+
+package() {
+    cd "$builddir"
+    install -Dm755 target/release-nosym/systop "$pkgdir/usr/bin/systop"
+    install -Dm644 packaging/common/daemon.toml "$pkgdir/etc/systop/daemon.toml"
+    install -Dm644 packaging/common/systop.logrotate "$pkgdir/etc/logrotate.d/systop"
+    install -Dm644 packaging/common/systop.tmpfiles.conf "$pkgdir/usr/lib/tmpfiles.d/systop.conf"
+}
+
+doc() {
+    pkgdesc="Documentation for systop"
+    install -Dm644 "$builddir"/README.md "$subpkgdir/usr/share/doc/$pkgname/README.md"
+    install -Dm644 "$builddir"/packaging/common/systop.1 \
+        "$subpkgdir/usr/share/man/man1/systop.1"
+    # systemd is not shipped by Alpine; keep the unit as an example only.
+    install -Dm644 "$builddir"/packaging/common/systop.service \
+        "$subpkgdir/usr/share/doc/$pkgname/systop.service.example"
+}
+
+openrc() {
+    pkgdesc="OpenRC init script for systop"
+    install -Dm755 "$builddir"/packaging/common/systop.initd \
+        "$subpkgdir/etc/init.d/systop"
+}
+
+bash_completion() {
+    pkgdesc="Bash completions for systop"
+    install -Dm644 "$builddir"/packaging/common/systop.bash \
+        "$subpkgdir/usr/share/bash-completion/completions/systop"
+}
+
+zsh_completion() {
+    pkgdesc="Zsh completions for systop"
+    install -Dm644 "$builddir"/packaging/common/systop.zsh \
+        "$subpkgdir/usr/share/zsh/site-functions/_systop"
+}
+
+fish_completion() {
+    pkgdesc="Fish completions for systop"
+    install -Dm644 "$builddir"/packaging/common/systop.fish \
+        "$subpkgdir/usr/share/fish/vendor_completions.d/systop.fish"
+}
+
+# Run `abuild checksum` once the tarball is uploaded to fill this in.
+# abuild does not accept makepkg's SKIP sentinel.
+sha512sums="
+FIXME-SHA512-SOURCE
+"

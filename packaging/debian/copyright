@@ -1,0 +1,59 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: systop
+Upstream-Contact: blingxue <blingxue@tencent.com>
+Source: https://github.com/OpenCloudOS/systop
+
+Files: *
+Copyright: 2026 systop maintainers
+License: GPL-3.0-or-later
+ This program is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+ .
+ This program is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU General Public License for more details.
+ .
+ You should have received a copy of the GNU General Public License
+ along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ .
+ On Debian systems, the complete text of the GNU General Public
+ License version 3 can be found in "/usr/share/common-licenses/GPL-3".
+
+Files: bpf/*
+Copyright: 2026 systop maintainers
+License: GPL-3.0-or-later
+ Prebuilt BPF objects are committed to the source tree so no clang is
+ needed at build time. To satisfy the DFSG, either rebuild them in
+ debian/rules with `make bpf` (requires clang + llvm) or document the
+ corresponding C sources under Files-Excluded.
+
+Files: vendor/*
+Copyright: The respective upstream crate authors
+License: BSD-2-Clause OR Apache-2.0 OR MIT and others
+ The release source tarball bundles 283 vendored Rust crates. Each crate
+ ships its own LICENSE file under vendor/<crate>/. The dominant SPDX
+ expressions are: MIT OR Apache-2.0 (145), MIT (63), MIT/Apache-2.0 (18),
+ Apache-2.0 OR MIT (14), Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR
+ MIT (14), Unlicense OR MIT (5), Zlib (3), Apache-2.0 (3), plus smaller
+ groups including BSD-2-Clause, BSL-1.0, LGPL-2.1-or-later, Unicode-3.0
+ and 0BSD. All of them are GPLv3-compatible.
+ .
+ Before uploading to the Debian archive, generate the full per-crate
+ stanzas with `cargo-about generate -o debian/copyright.vendor` or
+ `cargo license`; DEP-5 requires complete license texts for every
+ distinct license in this directory.
+
+Files: tests/flame/reference/*
+Copyright: 2011 Joyent, Inc.; 2011 Brendan Gregg; 2016 Netflix, Inc.
+License: CDDL-1.0
+ The vendored FlameGraph reference scripts (flamegraph.pl and
+ stackcollapse-perf.pl) are test-only comparison references and are not
+ part of the systop binary. Each file carries the CDDL HEADER; the full
+ CDDL-1.0 text is shipped in tests/flame/reference/docs/cddl1.txt.
+ .
+ Before uploading to the Debian archive, add the complete CDDL-1.0 text
+ here as well (DEP-5 requires full license texts for every distinct
+ license).

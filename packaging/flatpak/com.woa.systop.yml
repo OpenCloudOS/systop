@@ -1,0 +1,36 @@
+app-id: com.woa.systop
+runtime: org.freedesktop.Platform
+runtime-version: '23.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: systop
+finish-args:
+  # Read-only CLI commands (top/snapshot/replay) work in the sandbox.
+  # The daemon, PMU sampling, MSR and eBPF features DO NOT: Flatpak has no
+  # root, no perf_event_open and no /sys/kernel/btf. Use an rpm/deb package
+  # for those features.
+  - --share=ipc
+  - --filesystem=host:ro
+  - --device=dri
+  - --socket=wayland
+  - --socket=x11
+
+modules:
+  - name: systop
+    buildsystem: simple
+    sources:
+      - type: archive
+        url: https://FIXME-RELEASE-HOST/systop/systop-1.0.0.tar.xz
+        sha256: FIXME-SHA256-SOURCE
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin
+      env:
+        CARGO_NET_OFFLINE: 'true'
+        CARGO_HOME: /run/build/systop/.cargo-home
+    build-commands:
+      - cargo build --profile release-nosym --offline --locked
+      - install -Dm755 target/release-nosym/systop /app/bin/systop
+      - install -Dm644 packaging/common/systop.1 /app/share/man/man1/systop.1
+      - install -Dm644 packaging/common/systop.bash /app/share/bash-completion/completions/systop
+      - install -Dm644 packaging/common/systop.fish /app/share/fish/vendor_completions.d/systop.fish

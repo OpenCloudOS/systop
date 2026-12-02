@@ -1,0 +1,16 @@
+#!/bin/sh
+# Create the runtime directories before the package files are unpacked.
+set -e
+
+addgroup -S systop 2>/dev/null || true
+mkdir -p /var/log/systop /var/lib/systop
+chmod 0750 /var/log/systop /var/lib/systop
+
+cat <<'EOF'
+systop: PMU recording is disabled by default.
+Review /etc/systop/daemon.toml before enabling the daemon:
+  systop daemon dryrun --config /etc/systop/daemon.toml
+  rc-update add systop default && rc-service systop start
+EOF
+
+exit 0

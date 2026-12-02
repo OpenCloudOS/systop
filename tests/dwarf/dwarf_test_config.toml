@@ -1,0 +1,29 @@
+# DWARF unwind test configuration
+# Minimal config to test live DWARF unwind with a test program
+
+[common]
+log_level = "debug"
+tick = 1000
+output_dir = "/tmp/systop_dwarf_test"
+foreground = true
+
+[module]
+enabled = []
+
+[module.intervals]
+
+[pmu]
+enabled = true
+mode = "freq"
+freq = 999
+event = "cycles"
+pmu_interval = 1
+ring_buffer_total_mb = 64
+perf_ringbuf_kb = 64
+
+# DWARF unwind settings
+live_dwarf_unwind = true
+dwarf_stack_size = 8192
+
+[trigger]
+enabled = false

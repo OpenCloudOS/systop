@@ -1,0 +1,53 @@
+# Maintainer: blingxue <blingxue@tencent.com>
+# AUR source package. The release tarball carries vendored crates so the
+# build is offline; alternatives for old toolchains: systop-bin (binary pkg).
+
+pkgname=systop
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="High-performance Linux system monitoring tool"
+arch=('x86_64' 'aarch64')
+url="https://github.com/OpenCloudOS/systop"
+license=('GPL-3.0-or-later')
+depends=('glibc' 'gcc-libs')
+makedepends=('rust>=1.88' 'cargo' 'gcc')
+optdepends=('perf: PMU data analysis' 'logrotate: log rotation')
+backup=('etc/systop/daemon.toml')
+install=systop.install
+source=("$pkgname-$pkgver.tar.xz::https://FIXME-RELEASE-HOST/systop/$pkgname-$pkgver.tar.xz")
+sha256sums=('FIXME-SHA256-SOURCE')
+options=('!lto')   # Cargo.toml already sets lto = "fat"
+
+prepare() {
+    cd "$pkgname-$pkgver"
+    export CARGO_HOME="$srcdir/.cargo-home"
+    mkdir -p "$CARGO_HOME"
+}
+
+build() {
+    cd "$pkgname-$pkgver"
+    export CARGO_HOME="$srcdir/.cargo-home"
+    export CARGO_NET_OFFLINE=true
+    cargo build --profile release-nosym --offline --locked
+}
+
+check() {
+    cd "$pkgname-$pkgver"
+    export CARGO_HOME="$srcdir/.cargo-home"
+    cargo test --offline --locked
+}
+
+package() {
+    cd "$pkgname-$pkgver"
+    install -Dm755 "target/release-nosym/systop" "$pkgdir/usr/bin/systop"
+    install -Dm644 "packaging/common/daemon.toml" "$pkgdir/etc/systop/daemon.toml"
+    install -Dm644 "packaging/common/systop.service" "$pkgdir/usr/lib/systemd/system/systop.service"
+    install -Dm644 "packaging/common/systop.tmpfiles.conf" "$pkgdir/usr/lib/tmpfiles.d/systop.conf"
+    install -Dm644 "packaging/common/systop.logrotate" "$pkgdir/etc/logrotate.d/systop"
+    install -Dm644 "packaging/common/systop.1" "$pkgdir/usr/share/man/man1/systop.1"
+    install -Dm644 "packaging/common/systop.bash" "$pkgdir/usr/share/bash-completion/completions/systop"
+    install -Dm644 "packaging/common/systop.zsh" "$pkgdir/usr/share/zsh/site-functions/_systop"
+    install -Dm644 "packaging/common/systop.fish" "$pkgdir/usr/share/fish/vendor_completions.d/systop.fish"
+    install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

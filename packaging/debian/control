@@ -1,0 +1,25 @@
+Source: systop
+Section: utils
+Priority: optional
+Maintainer: blingxue <blingxue@tencent.com>
+Build-Depends:
+ debhelper-compat (= 13),
+ rustc:native (>= 1.88),
+ cargo:native (>= 1.88),
+ gcc:native,
+Standards-Version: 4.6.2
+Homepage: https://github.com/OpenCloudOS/systop
+Vcs-Git: https://github.com/OpenCloudOS/systop.git
+Rules-Requires-Root: no
+
+Package: systop
+Architecture: amd64 arm64
+Depends: ${shlibs:Depends}, ${misc:Depends}, logrotate
+Description: high-performance Linux system monitoring tool
+ systop is a single-binary Linux system monitor for virtualization hosts and
+ guests. It provides a live terminal overview, a background recording daemon,
+ and offline replay plus PMU flamegraph analysis.
+ .
+ The daemon runs as root because PMU sampling, MSR counters and eBPF features
+ require elevated privileges. PMU recording is disabled in the packaged
+ default configuration.

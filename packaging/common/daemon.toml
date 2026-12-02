@@ -1,0 +1,63 @@
+# Packaged default configuration. Installed as /etc/systop/daemon.toml
+# and marked %config(noreplace) / conffile so local edits survive upgrades.
+#
+# PMU is OFF by default: on a busy host an enabled PMU profile can write
+# several gigabytes per minute. Enable it explicitly after checking
+# `systop daemon dryrun --config /etc/systop/daemon.toml`.
+
+[common]
+log_level = "info"
+output_dir = "/var/log/systop"
+foreground = false
+# 0 = no hard allocator cap. A non-zero value arms mimalloc's hard cap and
+# aborts the daemon when the reservation is exceeded (panic = "abort").
+arena_max_mb = 0
+
+[module]
+enabled = ['cpu', 'mem', 'irq', 'net', 'io', 'process']
+tick = 1000
+max_collect_time_us = 1000
+data_rotate_min = 30
+max_age_hours = 24
+max_total_mb = 1024
+
+[module.intervals]
+cpu = 1
+mem = 1
+irq = 1
+net = 1
+io = 1
+vmm = 60
+msr = 10
+process = 5
+
+[pmu]
+enabled = false
+mode = "period"
+freq = 99
+period = 10000000
+event = "cycles"
+exclude_idle = true
+exclude_user = false
+exclude_kernel = false
+exclude_hv = false
+exclude_host = false
+exclude_guest = true
+ring_buffer_total_mb = 512
+mmap_events = true
+live_dwarf_unwind = false
+dwarf_stack_size = 8192
+
+[timeline]
+enabled = false
+capacity_mb = 64
+sleep_threshold_us = 10000
+dstate_threshold_us = 10000
+runnable_threshold_us = 10000
+
+[trigger]
+enabled = false
+output = "/var/log/systop/trigger.log"
+max_size = "10M"
+max_files = 5
+rate_limit = 100

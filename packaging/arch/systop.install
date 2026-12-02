@@ -1,0 +1,15 @@
+post_install() {
+    echo "systop installed. PMU recording is disabled by default."
+    echo "Review /etc/systop/daemon.toml, then:"
+    echo "  systop daemon dryrun --config /etc/systop/daemon.toml"
+    echo "  systemctl enable --now systop.service"
+}
+
+post_upgrade() {
+    echo "Configuration in /etc/systop/daemon.toml is preserved (backup entry)."
+    echo "Re-run 'systop daemon dryrun' after changing PMU parameters."
+}
+
+pre_remove() {
+    echo "Stopping systop.service if it is running."
+}

@@ -1,0 +1,5 @@
+# Lock the formatting style so rustfmt upgrades cannot silently reformat the tree.
+# Baseline: rustfmt 1.8.0 (rustc 1.92.0), stable-aarch64-unknown-linux-gnu.
+edition = "2024"
+style_edition = "2024"
+max_width = 100

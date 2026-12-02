@@ -1,0 +1,47 @@
+name: systop
+version: '1.0.0'
+summary: High-performance Linux system monitoring tool
+description: |
+  systop is a single-binary Linux system monitor for virtualization hosts
+  and guests. It provides a live terminal overview, a background recording
+  daemon, and offline replay plus PMU flamegraph analysis.
+
+  The snap uses classic confinement because PMU sampling, MSR counters,
+  /proc access and eBPF require full host access. Strict confinement would
+  make the daemon unusable. Read-only CLI commands work in either mode.
+
+license: GPL-3.0-or-later
+
+base: core22
+grade: stable
+confinement: classic
+adopt-info: systop
+
+architectures:
+  - build-on: amd64
+  - build-on: arm64
+
+parts:
+  systop:
+    plugin: dump
+    # Snapcraft's `on <arch>` grammar selects the matching static tarball.
+    source:
+      - on amd64: https://FIXME-RELEASE-HOST/systop/systop-1.0.0-x86_64-linux-musl.tar.xz
+      - on arm64: https://FIXME-RELEASE-HOST/systop/systop-1.0.0-aarch64-linux-musl.tar.xz
+    source-type: tar
+    organize:
+      bin/systop: usr/bin/systop
+      share/man/man1/systop.1: usr/share/man/man1/systop.1
+    stage:
+      - usr/bin/systop
+      - usr/share/man/man1/systop.1
+    override-build: |
+      craftctl default
+      craftctl set version="1.0.0"
+
+apps:
+  systop:
+    command: usr/bin/systop
+    # No daemon app: snapd services run as root but cannot provide the
+    # systemd unit / PID file contract that `systop daemon start` expects.
+    # Users should invoke `sudo systop daemon start --config ...` manually.

@@ -1,0 +1,127 @@
+# systop daemon: guest performance analysis profile
+
+[common]
+log_level = "info"               # error | warn | info | debug | trace
+output_dir = "/data/systop"      # All data files are written here
+foreground = false               # true = stay in the foreground
+# log_dir = "/var/log/systop/log"  # Default: output_dir
+
+# Memory cap for the daemon in MiB (0 = no cap). Keep it above the
+# steady-state RSS shown by `systop daemon status`, or the daemon aborts.
+arena_max_mb = 2048
+
+# ─── System metrics ───
+[module]
+enabled = ['cpu', 'mem', 'irq', 'net', 'io', 'process']   # cpu mem irq net io process vmm msr
+tick = 1000                      # Scheduler tick (ms)
+max_collect_time_us = 1000       # Time budget per tick (µs, 10–1000)
+data_rotate_min = 30             # Start a new .dat file every N minutes
+max_age_hours = 24               # Delete .dat files older than this
+max_total_mb = 8192              # Disk budget for all .dat files (0 = unlimited)
+
+# Seconds between samples, per module (only modules listed in `enabled` run)
+[module.intervals]
+cpu = 1
+mem = 1
+irq = 1
+net = 1
+io = 1
+vmm = 60
+msr = 10
+process = 5
+
+# ─── CPU profiling (PMU sampling) ───
+[pmu]
+enabled = true
+mode = "period"                  # "period" (low overhead, recommended) or "freq"
+freq = 99                        # Samples per second per CPU, mode = "freq" (99–9999)
+period = 1000000                 # Events between samples, mode = "period"
+event = "cycles"                 # cycles | instructions | cache-misses | branch-misses
+
+# What to leave out (true = skip). Do not set both host and guest to true.
+exclude_idle = false
+exclude_user   = false
+exclude_kernel = false
+exclude_hv     = false
+exclude_host   = false
+exclude_guest  = true
+
+# target_cpus = "0-3"            # Only these CPUs (default: all)
+# target_pids = [1234, 5678]     # Only these processes (default: all)
+
+# History kept on disk: a larger ring keeps a longer window.
+ring_buffer_total_mb = 8192
+mmap_events = true               # Needed for user-space symbols and [timeline]
+
+# Unwind user stacks built without frame pointers (extra CPU cost).
+live_dwarf_unwind = false
+dwarf_stack_size = 8192          # Bytes of user stack copied per sample
+
+# Advanced tuning. Keep the defaults unless asked to change them.
+ring_yield_budget = 16
+task_yield_budget = 8
+dict_yield_budget = 8
+chunk_size_kb = 16
+perf_ringbuf_kb = 1024
+callchain_dict_region_mb = 1024
+metadata_filename_ring_mb = 128
+mmap_pool_mb = 1024
+task_queue_capacity_per_cpu = 128
+dict_queue_capacity_per_cpu = 128
+task_pid_generation_depth = 4
+# ring_reader_threads = "percore"  # "pernuma" uses far fewer threads on large hosts
+
+# ─── Timeline: long waits (S / D / Runnable) of chosen processes ───
+# Needs [pmu] enabled with mmap_events = true. Data goes to ONE reused
+# output_dir/timeline-<time>.taskstate ring: each daemon start reuses the
+# newest existing file and continues its ring, so disk usage is bounded by
+# capacity_mb and never grows with restarts. Startup removes all other
+# timeline-*.taskstate segments (real data deletion); a ring whose boot_id,
+# PMU pairing or capacity no longer matches is rebuilt automatically, which
+# discards its retained records. `daemon dryrun` reports the decision and the
+# removal list without deleting anything. Export an SVG with:
+#   systop timeline --config <this file> --pid <PID> --from "YYYY-MM-DD HH:MM:SS" --output out.svg
+[timeline]
+enabled = false
+# target_pids = [1234, 5678]     # Required when enabled
+capacity_mb = 64                 # HARD disk ceiling: size of the single .taskstate ring
+sleep_threshold_us = 10000       # Only record waits longer than these (µs)
+dstate_threshold_us = 10000
+runnable_threshold_us = 10000
+
+# ─── Event alerts (eBPF triggers) ───
+[trigger]
+enabled = false
+output = "/var/log/systop/trigger.log"
+max_size = "10M"                 # Rotate the log at this size
+max_files = 5                    # Rotated logs to keep
+rate_limit = 100                 # Max alerts per minute per rule (0 = unlimited)
+# script = "/etc/systop/scripts/trigger_handler.sh"  # Run on each alert
+# script_timeout_sec = 10
+# script_max_concurrent = 4
+
+# Each rule fires when its latency exceeds threshold_us. Optional per rule:
+#   filter_comm = "qemu-kvm"     # Only these processes
+#   exclude_comm = "ksoftirqd"   # Skip these (comma-separated)
+#   rate_limit = 50              # Override the global rate limit
+#   script = "/path/handler.sh"  # Override the global script
+[[trigger.rules]]
+name = "sched_delay"             # Run-queue delay
+enabled = true
+threshold_us = 10000
+
+[[trigger.rules]]
+name = "long_vmexit"             # Slow VM exit handling
+enabled = true
+threshold_us = 10000
+
+[[trigger.rules]]
+name = "long_dstate"             # Long uninterruptible (D) sleep
+enabled = true
+threshold_us = 10000
+
+[[trigger.rules]]
+name = "long_syscall"            # Slow system calls; off by default (hot path)
+enabled = false
+threshold_us = 10000
+# syscall_ids = ["read", "write", "fsync", "futex", "io_submit"]  # Default: blocking calls

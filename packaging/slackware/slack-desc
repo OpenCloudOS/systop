@@ -1,0 +1,12 @@
+     |-----handy-ruler------------------------------------------------------|
+systop: systop (high-performance Linux system monitoring tool)
+systop:
+systop: Single-binary monitor for virtualization hosts and guests, with a
+systop: live terminal overview, a background recording daemon, and offline
+systop: replay plus PMU flamegraph analysis.
+systop:
+systop: PMU recording is DISABLED by default; review the config at
+systop: /etc/systop/daemon.toml before starting the daemon.
+systop:
+systop: Homepage: https://github.com/OpenCloudOS/systop
+systop: License:  GPLv3 or later (GPL-3.0-or-later)

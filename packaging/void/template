@@ -1,0 +1,42 @@
+# Void Linux xbps-src template.
+# The release tarball carries vendored crates, so the build is offline.
+
+pkgname=systop
+version=1.0.0
+revision=1
+archs="x86_64 aarch64"
+build_wrksrc="systop-${version}"
+hostmakedepends="rust cargo gcc"
+makedepends=""
+depends="logrotate"
+short_desc="High-performance Linux system monitoring tool"
+maintainer="blingxue <blingxue@tencent.com>"
+license="GPL-3.0-or-later"
+homepage="https://github.com/OpenCloudOS/systop"
+distfiles="https://FIXME-RELEASE-HOST/systop/systop-${version}.tar.xz"
+checksum=FIXME-SHA256-SOURCE
+conf_files="/etc/systop/daemon.toml /etc/logrotate.d/systop"
+# Tests need a writable /proc and root-owned perf_event fds.
+make_check=no
+
+do_build() {
+    export CARGO_HOME="${wrksrc}/.cargo-home"
+    export CARGO_NET_OFFLINE=true
+    mkdir -p "${CARGO_HOME}"
+    cargo build --profile release-nosym --offline --locked
+}
+
+do_install() {
+    vbin target/release-nosym/systop
+    vinstall packaging/common/daemon.toml 644 etc/systop daemon.toml
+    vman packaging/common/systop.1
+    vinstall packaging/common/systop.service 644 usr/lib/systemd/system
+    vinstall packaging/common/systop.tmpfiles.conf 644 usr/lib/tmpfiles.d systop.conf
+    vinstall packaging/common/systop.logrotate 644 etc/logrotate.d systop
+    vinstall packaging/common/systop.bash 644 usr/share/bash-completion/completions systop
+    vinstall packaging/common/systop.zsh 644 usr/share/zsh/site-functions _systop
+    vinstall packaging/common/systop.fish 644 usr/share/fish/vendor_completions.d systop.fish
+    vdoc README.md
+    vdoc config-perf.toml
+    vdoc config-virt.toml
+}

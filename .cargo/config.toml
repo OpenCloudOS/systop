@@ -1,0 +1,16 @@
+# No global [build].target: dev commands (cargo test/clippy/check/build) must
+# use the host toolchain. Static musl builds pass --target explicitly, e.g.
+# `make release`, `make install`, or
+# `cargo build --release --target aarch64-unknown-linux-musl`.
+
+# Tell cc-rs to use system gcc (instead of looking for <triple>-linux-musl-gcc)
+[env]
+CC = "gcc"
+
+[target.x86_64-unknown-linux-musl]
+linker = "gcc"
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.aarch64-unknown-linux-musl]
+linker = "gcc"
+rustflags = ["-C", "target-feature=+crt-static"]

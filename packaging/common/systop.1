@@ -1,0 +1,63 @@
+.TH SYSTOP 1 "2026-11-23" "systop 1.0.0" "User Commands"
+.SH NAME
+systop \- high-performance Linux system monitoring tool
+.SH SYNOPSIS
+.B systop
+.RI [ OPTIONS ]
+.RI [ COMMAND ]
+.SH DESCRIPTION
+.B systop
+is a single-binary Linux system monitor for virtualization hosts and guests.
+It provides a live terminal overview, a background recording daemon, and
+offline replay / PMU flamegraph analysis.
+.PP
+Most read-only commands work as an unprivileged user. The daemon, PMU
+sampling, MSR counters and eBPF-based features require root.
+.SH COMMANDS
+.TP
+.B cpu, mem, irq, net, io, numa, msr, topo, cgroup, vmm
+Live views for individual subsystems.
+.TP
+.B lat
+Block-IO and run-queue latency histograms (requires eBPF + kernel BTF).
+.TP
+.B snapshot
+Capture a one-shot diagnostic snapshot.
+.TP
+.B daemon start|stop|status|dryrun
+Control the recording daemon.
+.B dryrun
+validates the environment and estimates disk usage without starting anything.
+.TP
+.B pmu ps|convert|flame|view
+Inspect recorded .pmu files and export perf.data or SVG flamegraphs.
+.TP
+.B timeline, replay, bench
+Scheduling timeline export, historical replay and built-in benchmarks.
+.SH OPTIONS
+.TP
+.BI \-i\ ", " \-\-interval " MS"
+Refresh interval in milliseconds for the default homepage (default 1000).
+.TP
+.B \-h, \-\-help
+Show help for the selected command.
+.SH FILES
+.TP
+.I /etc/systop/daemon.toml
+Default daemon configuration. PMU is disabled in the packaged default;
+enabling it can write several gigabytes per minute.
+.TP
+.I /var/log/systop/
+Default output directory for .dat, .pmu and log files.
+.TP
+.I /run/systop.pid
+Daemon PID file.
+.SH KERNEL REQUIREMENTS
+Basic collection needs Linux 4.4+. PSI fields need 4.20+. eBPF triggers,
+latency histograms and timeline need 5.8+ with CONFIG_DEBUG_INFO_BTF.
+Without a virtual PMU the daemon falls back to software cpu-clock sampling.
+.SH SEE ALSO
+.BR perf (1),
+.BR systemd.unit (5)
+.SH AUTHORS
+systop maintainers.
