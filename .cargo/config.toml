@@ -3,7 +3,10 @@
 # `make release`, `make install`, or
 # `cargo build --release --target aarch64-unknown-linux-musl`.
 
-# Tell cc-rs to use system gcc (instead of looking for <triple>-linux-musl-gcc)
+# Host gcc compiles C deps (mimalloc). On glibc 2.38+ its headers emit
+# __isoc23_* and fortify __*_chk symbols that musl libc lacks, so musl builds
+# must override the target compiler, e.g.
+# CC_x86_64_unknown_linux_musl=musl-gcc (musl-tools). CI sets this.
 [env]
 CC = "gcc"
 

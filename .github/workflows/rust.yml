@@ -67,10 +67,15 @@ jobs:
     needs: build
     # .cargo/config.toml pins linker = "gcc" for both musl targets, so each
     # artifact has to be built on its native architecture (no cross/QEMU).
+    # C deps (mimalloc) must be compiled with musl-gcc: glibc 2.38+ headers
+    # emit __isoc23_* and fortify __*_chk symbols that musl libc lacks.
     # Keep Cargo.toml's version in sync with the v* tag: the tarball name
     # comes from PKG_VERSION, which is derived from Cargo.toml.
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
+    env:
+      CC_x86_64_unknown_linux_musl: musl-gcc
+      CC_aarch64_unknown_linux_musl: musl-gcc
     strategy:
       fail-fast: false
       matrix:
@@ -98,7 +103,8 @@ jobs:
     - name: Install C toolchain
       run: |
         sudo apt-get update
-        sudo apt-get install -y --no-install-recommends build-essential
+        sudo apt-get install -y --no-install-recommends build-essential musl-tools
+        command -v musl-gcc
 
     - name: Build static binary
       run: cargo build --locked --profile release-nosym --target ${{ matrix.target }}
