@@ -19,7 +19,7 @@
 
 ## 快速开始
 
-下载适合本机的 Linux 静态二进制：[x86_64](https://blingxue-1252113659.cos.ap-guangzhou.myqcloud.com/systop/x86_64/systop) · [aarch64](https://blingxue-1252113659.cos.ap-guangzhou.myqcloud.com/systop/aarch64/systop)。保存为 `systop`，在终端运行：
+从 [GitHub Releases](https://github.com/OpenCloudOS/systop/releases) 下载适合本机的 Linux 静态二进制。保存为 `systop`，在终端运行：
 
 ```bash
 chmod +x systop && ./systop

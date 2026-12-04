@@ -19,7 +19,7 @@ Use `systop` to investigate bottlenecks across processes, CPU, memory, disk I/O 
 
 ## Quick start
 
-Download the static Linux binary for your architecture: [x86_64](https://blingxue-1252113659.cos.ap-guangzhou.myqcloud.com/systop/x86_64/systop) · [aarch64](https://blingxue-1252113659.cos.ap-guangzhou.myqcloud.com/systop/aarch64/systop). Save it as `systop` and run:
+Download the static Linux binary for your architecture from [GitHub Releases](https://github.com/OpenCloudOS/systop/releases). Save it as `systop` and run:
 
 ```bash
 chmod +x systop && ./systop
