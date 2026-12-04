@@ -5,6 +5,7 @@
 
 pub mod background;
 pub mod collector;
+pub mod softnet;
 pub mod view;
 
 use std::sync::mpsc;

@@ -783,6 +783,23 @@ fn build_net_panel(lines: &mut Vec<Line<'static>>, c: &HomeSnapshot) {
         spans.push(Span::styled(" | ", sep));
         spans.extend(cell("retrans", &retrans_str, retrans_c));
 
+        if net.softnet_dropped_rate > 0.0 {
+            spans.push(Span::styled(" | ", sep));
+            spans.extend(cell(
+                "bl_drop",
+                &format!("{:.0}/s", net.softnet_dropped_rate),
+                Color::Red,
+            ));
+        }
+        if net.softnet_squeeze_rate > 0.0 {
+            spans.push(Span::styled(" | ", sep));
+            spans.extend(cell(
+                "squeeze",
+                &format!("{:.0}/s", net.softnet_squeeze_rate),
+                Color::Yellow,
+            ));
+        }
+
         if let Some((name, _rate)) = &net.top_iface {
             spans.push(Span::styled(" | ", sep));
             spans.extend(cell("top", &truncate_str(name, CELL_W - 4), Color::White));

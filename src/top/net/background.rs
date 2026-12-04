@@ -72,6 +72,7 @@ impl NetCollectorBg {
             total_tx_bytes_per_sec: self.inner.total_tx_bytes_per_sec,
             total_rx_pkts_per_sec: self.inner.total_rx_pkts_per_sec,
             total_tx_pkts_per_sec: self.inner.total_tx_pkts_per_sec,
+            softnet: self.inner.softnet().clone(),
         }
     }
 }
@@ -115,6 +116,7 @@ impl Collector for NetCollectorBg {
             snap.total_tx_bytes_per_sec,
             snap.total_rx_pkts_per_sec,
             snap.total_tx_pkts_per_sec,
+            &snap.softnet,
         ))
     }
 
@@ -130,6 +132,7 @@ impl Collector for NetCollectorBg {
             total_tx_bytes_per_sec,
             total_rx_pkts_per_sec,
             total_tx_pkts_per_sec,
+            softnet,
         ) = read_snapshot(data)?;
         Ok(Some(NetSnapshot {
             interfaces,
@@ -142,6 +145,7 @@ impl Collector for NetCollectorBg {
             total_tx_bytes_per_sec,
             total_rx_pkts_per_sec,
             total_tx_pkts_per_sec,
+            softnet,
         }))
     }
 }
@@ -224,14 +228,22 @@ impl View for NetViewBg {
                     self.view.selected_row = 0;
                     ModuleAction::Redraw
                 }
-                // Tab toggles the two list views (module owns Tab when it is
+                // Tab cycles the list views (module owns Tab when it is
                 // the only module open).
-                KeyCode::Tab | KeyCode::BackTab => {
-                    self.view.mode = NetViewMode::ProtocolStats;
+                KeyCode::Tab => {
+                    self.view.mode = self.view.mode.next_tab();
+                    ModuleAction::Redraw
+                }
+                KeyCode::BackTab => {
+                    self.view.mode = self.view.mode.prev_tab();
                     ModuleAction::Redraw
                 }
                 KeyCode::Char('p') => {
                     self.view.mode = NetViewMode::ProtocolStats;
+                    ModuleAction::Redraw
+                }
+                KeyCode::Char('n') => {
+                    self.view.mode = NetViewMode::Softnet;
                     ModuleAction::Redraw
                 }
                 KeyCode::Up | KeyCode::Char('k') => {
@@ -311,12 +323,183 @@ impl View for NetViewBg {
                     self.view.mode = NetViewMode::Overview;
                     ModuleAction::BackToHome
                 }
-                KeyCode::Tab | KeyCode::BackTab => {
-                    self.view.mode = NetViewMode::Overview;
+                KeyCode::Tab => {
+                    self.view.mode = self.view.mode.next_tab();
+                    ModuleAction::Redraw
+                }
+                KeyCode::BackTab => {
+                    self.view.mode = self.view.mode.prev_tab();
+                    ModuleAction::Redraw
+                }
+                KeyCode::Char('n') => {
+                    self.view.mode = NetViewMode::Softnet;
                     ModuleAction::Redraw
                 }
                 _ => ModuleAction::None,
             },
+            NetViewMode::Softnet => {
+                let rows = snap.map_or(0, |s| s.softnet.per_cpu.len());
+                let last = rows.saturating_sub(1);
+                match key.code {
+                    KeyCode::Esc | KeyCode::Backspace => {
+                        self.view.mode = NetViewMode::Overview;
+                        ModuleAction::BackToHome
+                    }
+                    KeyCode::Tab => {
+                        self.view.mode = self.view.mode.next_tab();
+                        ModuleAction::Redraw
+                    }
+                    KeyCode::BackTab => {
+                        self.view.mode = self.view.mode.prev_tab();
+                        ModuleAction::Redraw
+                    }
+                    KeyCode::Char('p') => {
+                        self.view.mode = NetViewMode::ProtocolStats;
+                        ModuleAction::Redraw
+                    }
+                    KeyCode::Char('s') => {
+                        self.view.softnet_sort = self.view.softnet_sort.next();
+                        self.view.softnet_scroll = 0;
+                        ModuleAction::Redraw
+                    }
+                    KeyCode::Down | KeyCode::Char('j') => {
+                        self.view.softnet_scroll = (self.view.softnet_scroll + 1).min(last);
+                        ModuleAction::Redraw
+                    }
+                    KeyCode::Up | KeyCode::Char('k') => {
+                        self.view.softnet_scroll = self.view.softnet_scroll.saturating_sub(1);
+                        ModuleAction::Redraw
+                    }
+                    KeyCode::PageDown => {
+                        self.view.softnet_scroll = (self.view.softnet_scroll + 10).min(last);
+                        ModuleAction::Redraw
+                    }
+                    KeyCode::PageUp => {
+                        self.view.softnet_scroll = self.view.softnet_scroll.saturating_sub(10);
+                        ModuleAction::Redraw
+                    }
+                    KeyCode::Char('g') => {
+                        self.view.softnet_scroll = 0;
+                        ModuleAction::Redraw
+                    }
+                    KeyCode::Char('G') => {
+                        self.view.softnet_scroll = last;
+                        ModuleAction::Redraw
+                    }
+                    _ => ModuleAction::None,
+                }
+            }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::framework::encoding::write_snapshot;
+    use crate::top::net::softnet::{
+        FindingKind, FindingLevel, NetFinding, SoftnetCpu, SoftnetStats,
+    };
+    use crossterm::event::KeyModifiers;
+    use std::sync::mpsc;
+
+    fn key(code: KeyCode) -> KeyEvent {
+        KeyEvent::new(code, KeyModifiers::NONE)
+    }
+
+    fn sample_snapshot() -> NetSnapshot {
+        let mut snap = NetCollectorBg::new().build_snapshot();
+        let cpu = SoftnetCpu {
+            cpu: 3,
+            processed: 100.0,
+            dropped: 5.0,
+            time_squeeze: 2.0,
+            si_pct: Some(12.5),
+            ..Default::default()
+        };
+        snap.softnet = SoftnetStats {
+            available: true,
+            columns: 13,
+            online_cpus: 8,
+            total: SoftnetCpu {
+                cpu: u32::MAX,
+                dropped: 5.0,
+                ..Default::default()
+            },
+            per_cpu: vec![cpu],
+            findings: vec![NetFinding {
+                level: FindingLevel::Crit,
+                kind: FindingKind::BacklogDrop,
+                message: "backlog drop 5/s on CPU 3".to_string(),
+            }],
+            ..Default::default()
+        };
+        snap
+    }
+
+    #[test]
+    fn snapshot_round_trips_softnet_without_a_version_tag() {
+        let bg = NetCollectorBg::new();
+        let snap = sample_snapshot();
+        let bytes = bg.snapshot_bytes(&snap).expect("encode");
+        // An untagged bincode tuple starts with the interface vector length.
+        assert_eq!(bytes.first(), Some(&0));
+        let restored = bg
+            .restore_snapshot(&bytes)
+            .expect("decode")
+            .expect("snapshot");
+        assert_eq!(restored.softnet, snap.softnet);
+        assert_eq!(restored.softnet.per_cpu[0].si_pct, Some(12.5));
+    }
+
+    #[test]
+    fn ten_tuple_payloads_from_older_builds_are_not_accepted() {
+        let bg = NetCollectorBg::new();
+        let snap = sample_snapshot();
+        let legacy = write_snapshot(&(
+            &snap.interfaces,
+            &snap.tcp_stats,
+            &snap.udp_stats,
+            &snap.ip_stats,
+            &snap.sock_stats,
+            &snap.tcp_ext_stats,
+            snap.total_rx_bytes_per_sec,
+            snap.total_tx_bytes_per_sec,
+            snap.total_rx_pkts_per_sec,
+            snap.total_tx_pkts_per_sec,
+        ))
+        .expect("encode legacy");
+        assert!(bg.restore_snapshot(&legacy).is_err());
+    }
+
+    #[test]
+    fn tab_cycles_all_three_views_in_both_directions() {
+        let (tx, _rx) = mpsc::channel();
+        let mut v = NetViewBg::new(tx);
+        assert_eq!(v.view.mode, NetViewMode::Overview);
+        v.handle_key(None, key(KeyCode::Tab));
+        assert_eq!(v.view.mode, NetViewMode::ProtocolStats);
+        v.handle_key(None, key(KeyCode::Tab));
+        assert_eq!(v.view.mode, NetViewMode::Softnet);
+        v.handle_key(None, key(KeyCode::Tab));
+        assert_eq!(v.view.mode, NetViewMode::Overview);
+        v.handle_key(None, key(KeyCode::BackTab));
+        assert_eq!(v.view.mode, NetViewMode::Softnet);
+        v.handle_key(None, key(KeyCode::BackTab));
+        assert_eq!(v.view.mode, NetViewMode::ProtocolStats);
+    }
+
+    #[test]
+    fn n_opens_softnet_and_s_cycles_its_sort() {
+        let (tx, _rx) = mpsc::channel();
+        let mut v = NetViewBg::new(tx);
+        v.handle_key(None, key(KeyCode::Char('n')));
+        assert_eq!(v.view.mode, NetViewMode::Softnet);
+        let before = v.view.softnet_sort;
+        v.handle_key(None, key(KeyCode::Char('s')));
+        assert_ne!(v.view.softnet_sort, before);
+        assert_eq!(v.view.softnet_sort, before.next());
+        v.handle_key(None, key(KeyCode::Esc));
+        assert_eq!(v.view.mode, NetViewMode::Overview);
     }
 }

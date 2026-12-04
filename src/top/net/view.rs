@@ -5,6 +5,7 @@
 // - Interface detail view with full counters
 // - TCP/UDP protocol statistics panel
 // - Socket statistics panel
+// - Softnet: per-CPU receive path (backlog, squeeze, RPS, ksoftirqd, NAPI)
 
 use ratatui::{
     Frame,
@@ -15,6 +16,7 @@ use ratatui::{
 };
 
 use super::collector::{InterfaceType, NetInterface, NetSnapshot};
+use super::softnet::{FindingLevel, SoftnetCpu, SoftnetStats};
 use crate::framework::keymap;
 use crate::framework::widgets::{
     SparklineHistory, UseBand, UseCell, UseLevel, format_bytes, format_count, format_rate,
@@ -30,6 +32,71 @@ pub enum NetViewMode {
     Overview,
     InterfaceDetail,
     ProtocolStats,
+    Softnet,
+}
+
+impl NetViewMode {
+    /// Tab order of the list-level views.
+    pub fn next_tab(self) -> Self {
+        match self {
+            NetViewMode::Overview => NetViewMode::ProtocolStats,
+            NetViewMode::ProtocolStats => NetViewMode::Softnet,
+            _ => NetViewMode::Overview,
+        }
+    }
+
+    pub fn prev_tab(self) -> Self {
+        match self {
+            NetViewMode::Overview => NetViewMode::Softnet,
+            NetViewMode::Softnet => NetViewMode::ProtocolStats,
+            _ => NetViewMode::Overview,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SoftnetSort {
+    Processed,
+    Dropped,
+    Squeeze,
+    SoftirqPct,
+    Cpu,
+}
+
+impl SoftnetSort {
+    pub fn next(self) -> Self {
+        match self {
+            SoftnetSort::Processed => SoftnetSort::Dropped,
+            SoftnetSort::Dropped => SoftnetSort::Squeeze,
+            SoftnetSort::Squeeze => SoftnetSort::SoftirqPct,
+            SoftnetSort::SoftirqPct => SoftnetSort::Cpu,
+            SoftnetSort::Cpu => SoftnetSort::Processed,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            SoftnetSort::Processed => "proc/s",
+            SoftnetSort::Dropped => "drop/s",
+            SoftnetSort::Squeeze => "squeeze/s",
+            SoftnetSort::SoftirqPct => "si%",
+            SoftnetSort::Cpu => "CPU",
+        }
+    }
+}
+
+/// Per-CPU rows in display order.
+pub fn sorted_softnet(stats: &SoftnetStats, sort: SoftnetSort) -> Vec<&SoftnetCpu> {
+    let mut rows: Vec<&SoftnetCpu> = stats.per_cpu.iter().collect();
+    let key = |c: &SoftnetCpu| match sort {
+        SoftnetSort::Processed => c.processed,
+        SoftnetSort::Dropped => c.dropped,
+        SoftnetSort::Squeeze => c.time_squeeze,
+        SoftnetSort::SoftirqPct => c.si_pct.unwrap_or(-1.0),
+        SoftnetSort::Cpu => 0.0,
+    };
+    rows.sort_by(|a, b| key(b).total_cmp(&key(a)).then(a.cpu.cmp(&b.cpu)));
+    rows
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,7 +181,7 @@ fn use_band(snap: &NetSnapshot) -> UseBand {
     let tcp = &snap.tcp_stats;
     let ext = &snap.tcp_ext_stats;
     let ss = &snap.sock_stats;
-    let sat = vec![
+    let mut sat = vec![
         rate_cell("retrans", tcp.retrans_rate, (10.0, 100.0)),
         rate_cell("listen-drop", ext.listen_drops_rate, (0.01, 1.0)),
         rate_cell("timeout", ext.tcp_timeouts_rate, (0.01, 10.0)),
@@ -140,12 +207,19 @@ fn use_band(snap: &NetSnapshot) -> UseBand {
         .iter()
         .map(|i| i.rates.rx_dropped_per_sec + i.rates.tx_dropped_per_sec)
         .sum();
-    let err = vec![
+    let sn = &snap.softnet;
+    if sn.available {
+        sat.push(rate_cell("squeeze", sn.total.time_squeeze, (0.01, 100.0)));
+    }
+    let mut err = vec![
         rate_cell("err", err_rate, (0.01, 1.0)),
         rate_cell("drop", drop_rate, (0.01, 10.0)),
         rate_cell("tcp-inerr", tcp.in_errs_rate, (0.01, 1.0)),
         rate_cell("udp-inerr", snap.udp_stats.in_errors_rate, (0.01, 1.0)),
     ];
+    if sn.available {
+        err.push(rate_cell("backlog-drop", sn.total.dropped, (0.01, 1.0)));
+    }
 
     UseBand::new(util, sat, err)
 }
@@ -160,6 +234,8 @@ pub struct NetView {
     pub detail_scroll: usize,
     #[allow(dead_code)] // Reserved for future use
     pub scroll_offset: usize,
+    pub softnet_sort: SoftnetSort,
+    pub softnet_scroll: usize,
 }
 
 impl Default for NetView {
@@ -179,6 +255,8 @@ impl NetView {
             detail_iface_name: None,
             detail_scroll: 0,
             scroll_offset: 0,
+            softnet_sort: SoftnetSort::Processed,
+            softnet_scroll: 0,
         }
     }
 
@@ -190,17 +268,21 @@ impl NetView {
         // Tab bar on the two list-level views; the interface detail is a
         // drill-down and keeps the full area.
         let area = match self.mode {
-            NetViewMode::Overview | NetViewMode::ProtocolStats => {
+            NetViewMode::Overview | NetViewMode::ProtocolStats | NetViewMode::Softnet => {
                 let chunks = Layout::default()
                     .direction(Direction::Vertical)
                     .constraints([Constraint::Length(3), Constraint::Min(0)])
                     .split(area);
-                let selected = usize::from(matches!(self.mode, NetViewMode::ProtocolStats));
+                let selected = match self.mode {
+                    NetViewMode::ProtocolStats => 1,
+                    NetViewMode::Softnet => 2,
+                    _ => 0,
+                };
                 crate::framework::widgets::render_view_tabs(
                     frame,
                     chunks[0],
                     " Network ",
-                    &["Overview", "Protocols"],
+                    &["Overview", "Protocols", "Softnet"],
                     selected,
                 );
                 chunks[1]
@@ -212,6 +294,7 @@ impl NetView {
             NetViewMode::Overview => self.render_overview(frame, area, snap),
             NetViewMode::InterfaceDetail => self.render_detail(frame, area, snap),
             NetViewMode::ProtocolStats => self.render_protocol(frame, area, snap),
+            NetViewMode::Softnet => self.render_softnet(frame, area, &snap.softnet),
         }
 
         if self.show_help {
@@ -832,6 +915,235 @@ impl NetView {
     }
 
     // ========================================================================
+    // Softnet mode
+    // ========================================================================
+
+    fn render_softnet(&self, frame: &mut Frame, area: Rect, sn: &SoftnetStats) {
+        let block = |title: String| {
+            Block::default()
+                .title(title)
+                .borders(Borders::ALL)
+                .border_style(Style::default().fg(Color::DarkGray))
+        };
+        if !sn.available {
+            frame.render_widget(
+                Paragraph::new("  /proc/net/softnet_stat is not available")
+                    .style(Style::default().fg(Color::DarkGray))
+                    .block(block(" Softnet ".to_string())),
+                area,
+            );
+            return;
+        }
+
+        let napi_lines = softnet_napi_lines(sn);
+        let findings_h = sn.findings.len().clamp(1, 5) as u16 + 2;
+        let napi_h = (napi_lines.len().clamp(1, 8)) as u16 + 2;
+        let chunks = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([
+                Constraint::Length(4),
+                Constraint::Length(findings_h),
+                Constraint::Min(5),
+                Constraint::Length(napi_h),
+            ])
+            .split(area);
+
+        let t = &sn.total;
+        let warn = |v: f64, c: Color| if v > 0.0 { c } else { Color::White };
+        let na = |v: Option<u64>| v.map_or_else(|| "n/a".to_string(), |v| v.to_string());
+        let backlog = if sn.has_backlog_len() {
+            t.backlog_len.unwrap_or(0).to_string()
+        } else {
+            "n/a".to_string()
+        };
+        let sys = &sn.sysctl;
+        let summary = vec![
+            kv_line(&[
+                ("proc", format!("{:.0}/s", t.processed), Color::White),
+                (
+                    "drop",
+                    format!("{:.0}/s", t.dropped),
+                    warn(t.dropped, Color::Red),
+                ),
+                (
+                    "squeeze",
+                    format!("{:.0}/s", t.time_squeeze),
+                    warn(t.time_squeeze, Color::Yellow),
+                ),
+                ("rps", format!("{:.0}/s", t.received_rps), Color::White),
+                (
+                    "flowlim",
+                    format!("{:.0}/s", t.flow_limit),
+                    warn(t.flow_limit, Color::Yellow),
+                ),
+                ("backlog", backlog, Color::White),
+                ("NET_RX", format!("{:.0}/s", t.net_rx), Color::White),
+                (
+                    "active CPUs",
+                    format!("{}/{}", sn.per_cpu.len(), sn.online_cpus),
+                    Color::White,
+                ),
+            ]),
+            kv_line(&[
+                ("budget", na(sys.netdev_budget), Color::Cyan),
+                ("budget_usecs", na(sys.netdev_budget_usecs), Color::Cyan),
+                ("max_backlog", na(sys.netdev_max_backlog), Color::Cyan),
+                ("dev_weight", na(sys.dev_weight), Color::Cyan),
+                (
+                    "flow_limit_table_len",
+                    na(sys.flow_limit_table_len),
+                    Color::Cyan,
+                ),
+                (
+                    "rps_sock_flow_entries",
+                    na(sys.rps_sock_flow_entries),
+                    Color::Cyan,
+                ),
+            ]),
+        ];
+        frame.render_widget(
+            Paragraph::new(summary)
+                .block(block(format!(" Softnet summary ({} cols) ", sn.columns))),
+            chunks[0],
+        );
+
+        let findings: Vec<Line> = if sn.findings.is_empty() {
+            vec![Line::from(Span::styled(
+                "  no receive-path issue detected",
+                Style::default().fg(Color::Green),
+            ))]
+        } else {
+            sn.findings
+                .iter()
+                .map(|f| {
+                    let (tag, color) = match f.level {
+                        FindingLevel::Crit => ("CRIT", Color::Red),
+                        FindingLevel::Warn => ("WARN", Color::Yellow),
+                    };
+                    Line::from(vec![
+                        Span::styled(
+                            format!("  {tag} "),
+                            Style::default().fg(color).add_modifier(Modifier::BOLD),
+                        ),
+                        Span::styled(f.message.clone(), Style::default().fg(color)),
+                    ])
+                })
+                .collect()
+        };
+        frame.render_widget(
+            Paragraph::new(findings).block(block(" Findings ".to_string())),
+            chunks[1],
+        );
+
+        self.render_softnet_table(frame, chunks[2], sn);
+
+        frame.render_widget(
+            Paragraph::new(napi_lines).block(block(" NAPI / RPS ".to_string())),
+            chunks[3],
+        );
+    }
+
+    fn render_softnet_table(&self, frame: &mut Frame, area: Rect, sn: &SoftnetStats) {
+        let headers = [
+            "CPU",
+            "proc/s",
+            "drop/s",
+            "squeeze/s",
+            "rps/s",
+            "flowlim/s",
+            "backlog",
+            "NET_RX/s",
+            "si%",
+            "ksoftirqd%",
+        ];
+        let header = Row::new(headers.iter().map(|h| {
+            Cell::from(*h).style(
+                Style::default()
+                    .fg(Color::Cyan)
+                    .add_modifier(Modifier::BOLD),
+            )
+        }));
+        let rows_all = sorted_softnet(sn, self.softnet_sort);
+        let visible = area.height.saturating_sub(3) as usize;
+        let max_scroll = rows_all.len().saturating_sub(visible);
+        let scroll = self.softnet_scroll.min(max_scroll);
+        let white = Style::default().fg(Color::White);
+        let hl = |v: f64, c: Color| {
+            if v > 0.0 {
+                Style::default().fg(c).add_modifier(Modifier::BOLD)
+            } else {
+                white
+            }
+        };
+        let pct = |v: Option<f64>| v.map_or_else(|| "-".to_string(), |v| format!("{v:.1}"));
+        let pct_style = |v: Option<f64>| match v {
+            Some(v) if v >= 90.0 => Style::default().fg(Color::Red),
+            Some(v) if v >= 50.0 => Style::default().fg(Color::Yellow),
+            _ => white,
+        };
+        let rows: Vec<Row> = rows_all
+            .iter()
+            .skip(scroll)
+            .take(visible)
+            .map(|c| {
+                Row::new(vec![
+                    Cell::from(c.cpu.to_string()).style(white),
+                    Cell::from(format!("{:.0}", c.processed)).style(white),
+                    Cell::from(format!("{:.0}", c.dropped)).style(hl(c.dropped, Color::Red)),
+                    Cell::from(format!("{:.0}", c.time_squeeze))
+                        .style(hl(c.time_squeeze, Color::Yellow)),
+                    Cell::from(if sn.has_rps() {
+                        format!("{:.0}", c.received_rps)
+                    } else {
+                        "n/a".to_string()
+                    })
+                    .style(white),
+                    Cell::from(if sn.has_flow_limit() {
+                        format!("{:.0}", c.flow_limit)
+                    } else {
+                        "n/a".to_string()
+                    })
+                    .style(hl(c.flow_limit, Color::Yellow)),
+                    Cell::from(
+                        c.backlog_len
+                            .map_or_else(|| "n/a".to_string(), |b| b.to_string()),
+                    )
+                    .style(white),
+                    Cell::from(format!("{:.0}", c.net_rx)).style(white),
+                    Cell::from(pct(c.si_pct)).style(pct_style(c.si_pct)),
+                    Cell::from(pct(c.ksoftirqd_pct)).style(pct_style(c.ksoftirqd_pct)),
+                ])
+            })
+            .collect();
+        let widths = [
+            Constraint::Length(5),
+            Constraint::Length(10),
+            Constraint::Length(8),
+            Constraint::Length(10),
+            Constraint::Length(9),
+            Constraint::Length(10),
+            Constraint::Length(8),
+            Constraint::Length(10),
+            Constraint::Length(6),
+            Constraint::Min(10),
+        ];
+        let title = format!(
+            " Per-CPU ({} active, sort: {}) [s: sort, j/k: scroll] ",
+            rows_all.len(),
+            self.softnet_sort.label()
+        );
+        frame.render_widget(
+            Table::new(rows, widths).header(header).block(
+                Block::default()
+                    .title(title)
+                    .borders(Borders::ALL)
+                    .border_style(Style::default().fg(Color::DarkGray)),
+            ),
+            area,
+        );
+    }
+
+    // ========================================================================
     // Help overlay
     // ========================================================================
 
@@ -904,6 +1216,39 @@ impl NetView {
                 Span::styled("UDP datagrams received/sent per second", ds),
             ]),
             Line::from(""),
+            Line::from(vec![Span::styled(
+                "  Softnet (/proc/net/softnet_stat):",
+                hs,
+            )]),
+            Line::from(vec![
+                Span::styled("  proc/s      ", ks),
+                Span::styled("Packets processed by net_rx_action / backlog", ds),
+            ]),
+            Line::from(vec![
+                Span::styled("  drop/s      ", ks),
+                Span::styled("Backlog full (netdev_max_backlog): RPS/tun/veth drops", ds),
+            ]),
+            Line::from(vec![
+                Span::styled("  squeeze/s   ", ks),
+                Span::styled("RX softirq left work (netdev_budget / budget_usecs)", ds),
+            ]),
+            Line::from(vec![
+                Span::styled("  rps/s       ", ks),
+                Span::styled("Packets steered to this CPU via RPS IPI", ds),
+            ]),
+            Line::from(vec![
+                Span::styled("  flowlim/s   ", ks),
+                Span::styled("Packets dropped by per-flow limit", ds),
+            ]),
+            Line::from(vec![
+                Span::styled("  si% / ksirq ", ks),
+                Span::styled("Softirq CPU time; ksoftirqd thread CPU (deferred)", ds),
+            ]),
+            Line::from(vec![
+                Span::styled("  CPUs        ", ks),
+                Span::styled("Only CPUs with receive activity are listed", ds),
+            ]),
+            Line::from(""),
             Line::from(vec![Span::styled("  USE band:", hs)]),
             Line::from(vec![
                 Span::styled("  U           ", ks),
@@ -911,11 +1256,17 @@ impl NetView {
             ]),
             Line::from(vec![
                 Span::styled("  S           ", ks),
-                Span::styled("Saturation: retrans, listen drops, timeouts, sockets", ds),
+                Span::styled(
+                    "Saturation: retrans, listen drops, timeouts, sockets, squeeze",
+                    ds,
+                ),
             ]),
             Line::from(vec![
                 Span::styled("  E           ", ks),
-                Span::styled("Errors: interface err/drop, TCP/UDP input errors", ds),
+                Span::styled(
+                    "Errors: interface err/drop, TCP/UDP input errors, backlog drop",
+                    ds,
+                ),
             ]),
             Line::from(""),
         ]);
@@ -955,6 +1306,74 @@ fn rate_color(bytes_per_sec: f64) -> Color {
     }
 }
 
+fn softnet_napi_lines(sn: &SoftnetStats) -> Vec<Line<'static>> {
+    let mut lines = Vec::new();
+    for n in &sn.napi {
+        let threaded = match n.threaded {
+            None => "n/a",
+            Some(0) => "off",
+            Some(1) => "on",
+            Some(2) => "busy-poll",
+            Some(_) => "?",
+        };
+        let na = |v: Option<u64>| v.map_or_else(|| "n/a".to_string(), |v| v.to_string());
+        let rps_color = if n.rps_queues > 0 {
+            Color::Green
+        } else {
+            Color::White
+        };
+        lines.push(kv_line(&[
+            ("dev", n.name.clone(), Color::Cyan),
+            ("rx_queues", n.rx_queues.to_string(), Color::White),
+            (
+                "rps",
+                format!("{}/{}", n.rps_queues, n.rx_queues),
+                rps_color,
+            ),
+            ("threaded", threaded.to_string(), Color::White),
+            ("defer_hard_irqs", na(n.defer_hard_irqs), Color::White),
+            (
+                "gro_flush_timeout",
+                na(n.gro_flush_timeout_ns),
+                Color::White,
+            ),
+        ]));
+    }
+    for t in sn.napi_threads.iter().take(5) {
+        let color = if t.cpu_pct >= 90.0 {
+            Color::Red
+        } else if t.cpu_pct >= 50.0 {
+            Color::Yellow
+        } else {
+            Color::White
+        };
+        lines.push(kv_line(&[
+            ("thread", t.name.clone(), Color::Cyan),
+            ("pid", t.pid.to_string(), Color::White),
+            (
+                "cpu",
+                t.last_cpu
+                    .map_or_else(|| "-".to_string(), |c| c.to_string()),
+                Color::White,
+            ),
+            ("util", format!("{:.1}%", t.cpu_pct), color),
+        ]));
+    }
+    if sn.napi_threads.len() > 5 {
+        lines.push(Line::from(Span::styled(
+            format!("  ... {} more NAPI threads", sn.napi_threads.len() - 5),
+            Style::default().fg(Color::DarkGray),
+        )));
+    }
+    if lines.is_empty() {
+        lines.push(Line::from(Span::styled(
+            "  no physical NIC detected",
+            Style::default().fg(Color::DarkGray),
+        )));
+    }
+    lines
+}
+
 /// Create a counter row for RX/TX table
 fn counter_row<'a>(label: &'a str, rx: u64, tx: u64) -> Row<'a> {
     let err_style = |v: u64| -> Style {
@@ -989,4 +1408,142 @@ fn kv_line<'a>(items: &[(&str, String, Color)]) -> Line<'a> {
         ));
     }
     Line::from(spans)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::top::net::collector::{IpStats, SockStats, TcpExtStats, TcpStats, UdpStats};
+    use crate::top::net::softnet::{
+        FindingKind, FindingLevel, NetFinding, SoftnetCpu, SoftnetStats,
+    };
+    use ratatui::{Terminal, backend::TestBackend, buffer::Buffer};
+
+    fn text_of(buf: &Buffer, area: Rect) -> String {
+        (0..area.height)
+            .map(|y| {
+                (0..area.width)
+                    .map(|x| buf[(x, y)].symbol())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn snapshot(softnet: SoftnetStats) -> NetSnapshot {
+        NetSnapshot {
+            interfaces: Vec::new(),
+            tcp_stats: TcpStats::default(),
+            udp_stats: UdpStats::default(),
+            ip_stats: IpStats::default(),
+            sock_stats: SockStats::default(),
+            tcp_ext_stats: TcpExtStats::default(),
+            total_rx_bytes_per_sec: 0.0,
+            total_tx_bytes_per_sec: 0.0,
+            total_rx_pkts_per_sec: 0.0,
+            total_tx_pkts_per_sec: 0.0,
+            softnet,
+        }
+    }
+
+    fn render(softnet: SoftnetStats) -> String {
+        let (w, h) = (140u16, 40u16);
+        let area = Rect::new(0, 0, w, h);
+        let view = NetView {
+            mode: NetViewMode::Softnet,
+            ..NetView::new()
+        };
+        let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
+        terminal
+            .draw(|f| view.render(f, area, &snapshot(softnet)))
+            .unwrap();
+        text_of(terminal.backend().buffer(), area)
+    }
+
+    #[test]
+    fn softnet_sort_by_rate_is_descending() {
+        let stats = SoftnetStats {
+            per_cpu: vec![
+                SoftnetCpu {
+                    cpu: 0,
+                    processed: 10.0,
+                    ..Default::default()
+                },
+                SoftnetCpu {
+                    cpu: 1,
+                    processed: 90.0,
+                    ..Default::default()
+                },
+                SoftnetCpu {
+                    cpu: 2,
+                    processed: 0.0,
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+        let rows = sorted_softnet(&stats, SoftnetSort::Processed);
+        assert_eq!(
+            rows.iter().map(|c| c.cpu).collect::<Vec<_>>(),
+            vec![1, 0, 2]
+        );
+        let rows = sorted_softnet(&stats, SoftnetSort::Cpu);
+        assert_eq!(
+            rows.iter().map(|c| c.cpu).collect::<Vec<_>>(),
+            vec![0, 1, 2]
+        );
+    }
+
+    #[test]
+    fn softnet_view_renders_summary_findings_and_table() {
+        let softnet = SoftnetStats {
+            available: true,
+            columns: 13,
+            online_cpus: 8,
+            total: SoftnetCpu {
+                cpu: u32::MAX,
+                processed: 1000.0,
+                dropped: 5.0,
+                time_squeeze: 2.0,
+                ..Default::default()
+            },
+            per_cpu: vec![SoftnetCpu {
+                cpu: 3,
+                processed: 1000.0,
+                dropped: 5.0,
+                time_squeeze: 2.0,
+                si_pct: Some(25.0),
+                ..Default::default()
+            }],
+            findings: vec![NetFinding {
+                level: FindingLevel::Crit,
+                kind: FindingKind::BacklogDrop,
+                message: "backlog drop 5/s on CPU 3".to_string(),
+            }],
+            ..Default::default()
+        };
+        let text = render(softnet);
+        assert!(text.contains("Softnet"), "summary block missing: {text}");
+        assert!(text.contains("CRIT"), "finding missing: {text}");
+        assert!(text.contains("Per-CPU"), "table missing: {text}");
+        assert!(text.contains("NAPI / RPS"), "NAPI panel missing: {text}");
+        assert!(
+            text.contains("n/a"),
+            "absent sysfs knobs must say n/a: {text}"
+        );
+    }
+
+    #[test]
+    fn softnet_view_reports_unavailable_source() {
+        let text = render(SoftnetStats::default());
+        assert!(text.contains("not available"), "got: {text}");
+    }
+
+    #[test]
+    fn tab_order_has_three_list_views() {
+        assert_eq!(NetViewMode::Overview.next_tab(), NetViewMode::ProtocolStats);
+        assert_eq!(NetViewMode::ProtocolStats.next_tab(), NetViewMode::Softnet);
+        assert_eq!(NetViewMode::Softnet.next_tab(), NetViewMode::Overview);
+        assert_eq!(NetViewMode::Overview.prev_tab(), NetViewMode::Softnet);
+    }
 }

@@ -10,6 +10,8 @@ use std::time::Instant;
 
 use crate::collector::zero_copy::{HeapBufferReader, ZeroCopyReader};
 
+use super::softnet::{SoftnetCollector, SoftnetStats};
+
 /// Maximum sparkline history length
 const HISTORY_LEN: usize = 60;
 
@@ -192,6 +194,7 @@ pub struct NetSnapshot {
     pub total_tx_bytes_per_sec: f64,
     pub total_rx_pkts_per_sec: f64,
     pub total_tx_pkts_per_sec: f64,
+    pub softnet: SoftnetStats,
 }
 
 pub struct NetCollector {
@@ -231,6 +234,7 @@ pub struct NetCollector {
     /// the (short) first interval produced absurd rates in the millions/s.
     /// Rate fields are reported as 0 on that first pass instead.
     first_collect: bool,
+    softnet: SoftnetCollector,
 }
 
 /// Raw TCP counters for delta computation
@@ -296,7 +300,28 @@ impl NetCollector {
             total_rx_pkts_per_sec: 0.0,
             total_tx_pkts_per_sec: 0.0,
             first_collect: true,
+            softnet: SoftnetCollector::new(true),
         }
+    }
+
+    /// Homepage only needs softnet totals; skip per-CPU si%, kthreads and sysfs.
+    pub fn with_softnet_detail(mut self, on: bool) -> Self {
+        self.softnet.set_detail(on);
+        self
+    }
+
+    pub fn softnet(&self) -> &SoftnetStats {
+        &self.softnet.stats
+    }
+
+    fn collect_softnet(&mut self) {
+        let phys: Vec<&str> = self
+            .interfaces
+            .iter()
+            .filter(|i| i.iface_type == InterfaceType::Physical)
+            .map(|i| i.name.as_str())
+            .collect();
+        self.softnet.collect(self.elapsed_secs, &phys);
     }
 
     pub fn collect(&mut self) -> anyhow::Result<()> {
@@ -311,6 +336,7 @@ impl NetCollector {
         self.collect_snmp();
         self.collect_netstat();
         self.collect_sockstat();
+        self.collect_softnet();
         // Baselines are now populated; subsequent passes report real rates.
         self.first_collect = false;
 
@@ -334,6 +360,8 @@ impl NetCollector {
         self.collect_netstat();
         yield_fn();
         self.collect_sockstat();
+        yield_fn();
+        self.collect_softnet();
         // Baselines are now populated; subsequent passes report real rates.
         self.first_collect = false;
 

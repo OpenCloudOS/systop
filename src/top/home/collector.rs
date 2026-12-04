@@ -272,6 +272,10 @@ pub struct NetHomeSummary {
     pub tcp_curr_estab: u64,
     /// Sockets used
     pub sockets_used: u64,
+    /// softnet_stat backlog drops/s across CPUs
+    pub softnet_dropped_rate: f64,
+    /// softnet_stat time_squeeze/s across CPUs
+    pub softnet_squeeze_rate: f64,
 }
 
 /// DISK summary for homepage
@@ -489,7 +493,7 @@ impl HomeCollector {
             irq_collector: IrqCollector::new(None),
             softirq_collector: SoftIrqCollector::new(None),
             numa_collector: NumaCollector::new(true),
-            net_collector: NetCollector::new(),
+            net_collector: NetCollector::new().with_softnet_detail(false),
             io_collector: IoCollector::new(),
             msr_collector: MsrCollector::new(),
             psi_collector: PsiCollector::new(),
@@ -874,6 +878,8 @@ impl HomeCollector {
             tcp_retrans_rate: nc.tcp_stats.retrans_rate,
             tcp_curr_estab: nc.tcp_stats.curr_estab,
             sockets_used: nc.sock_stats.sockets_used,
+            softnet_dropped_rate: nc.softnet().total.dropped,
+            softnet_squeeze_rate: nc.softnet().total.time_squeeze,
         };
     }
 
