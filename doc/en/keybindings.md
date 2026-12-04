@@ -29,7 +29,7 @@ Multi-module live mode normally uses number or function keys for top-level navig
 | CPU | `Tab` / `Shift-Tab` metric, `m` view mode, `s` / `S` ordering |
 | IRQ | `Tab` / `Shift-Tab` hard/soft IRQ, `c` CPU-filter input, `r` soft IRQ alias |
 | IO | `Tab` / `Shift-Tab` devices/processes, `p` partitions, `o` process view |
-| Network | `Tab` / `Shift-Tab` interfaces/protocols, `v` virtual interfaces, `p` protocol statistics |
+| Network | `Tab` / `Shift-Tab` interfaces/protocols/softnet, `v` virtual interfaces, `p` protocol statistics, `n` softnet, `s` softnet sort |
 | MSR | `Tab` / `Shift-Tab` overview/per-CPU, `d` per-CPU detail |
 | VMM | `Tab` / `Shift-Tab` enter/leave VM detail; in detail, `e` / `E` changes the exit source and `v` changes the scrolling panel |
 | Process | `c` / `m` / `i` sort by CPU/memory/IO |

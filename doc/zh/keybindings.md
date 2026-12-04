@@ -29,7 +29,7 @@
 | CPU | `Tab` / `Shift-Tab` 切换指标，`m` 切换视图，`s` / `S` 改变排序 |
 | IRQ | `Tab` / `Shift-Tab` 切换硬中断/软中断，`c` 输入 CPU 过滤，`r` 软中断别名 |
 | IO | `Tab` / `Shift-Tab` 切换设备/进程，`p` 分区，`o` 进程视图 |
-| Network | `Tab` / `Shift-Tab` 切换接口/协议，`v` 虚拟接口，`p` 协议统计 |
+| Network | `Tab` / `Shift-Tab` 循环切换接口/协议/softnet，`v` 虚拟接口，`p` 协议统计，`n` softnet，`s` softnet 排序 |
 | MSR | `Tab` / `Shift-Tab` 总览/每核，`d` 每核详情 |
 | VMM | `Tab` / `Shift-Tab` 进入/离开 VM 详情；详情中 `e` / `E` 切换 exit 数据源，`v` 切换滚动面板 |
 | Process | `c` / `m` / `i` 按 CPU/内存/IO 排序 |

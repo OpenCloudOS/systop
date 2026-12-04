@@ -57,7 +57,7 @@ v1 在文件头后直接连接记录。每条记录以 13 字节 `RecordHeader` 
 | 2 | Process | 进程展示和预计算指标 |
 | 3 | IRQ | 硬中断和软中断 |
 | 4 | MSR | perf/PMC 指标 |
-| 5 | Network | 接口、协议和全局速率 |
+| 5 | Network | 接口、协议、全局速率和按 CPU 的 softnet 诊断 |
 | 6 | IO | 设备、进程 I/O 和全局速率 |
 | 7 | Memory | NUMA 节点内存、大页和 vmstat |
 | 8 | Home | 保留枚举值 |
@@ -86,10 +86,12 @@ payload 使用 `bincode::serialize()` 的 bincode 1.3 legacy 配置：Little-End
 | VMM | 首字节 `0x5A` + `VmmPayloadV2` |
 | Process | `DaemonProcessSnapshot` |
 | IRQ | 首字节 `0xA5` + `IrqPayloadV3` |
-| MSR | `(metrics, summary, cpu_info, source)` |
-| Network | 接口/协议列表与四个全局速率组成的 10 元组 |
+| MSR | `(metrics, summary, cpu_info, source, availability, platform)` |
+| Network | 接口/协议列表、四个全局速率和 `SoftnetStats` 组成的 11 元组 |
 | IO | 设备、进程 I/O 与四个全局 IOPS/字节速率组成的 6 元组 |
 | Memory | `(Vec<NumaNodeMemory>, GlobalHugepages, VmstatInfo, total_kb)` |
+
+MSR 和 Network 载荷是无版本标记的 bincode 元组；字段发生变化后，旧版本录制的 `.dat` 不能被新版本回放。
 
 Process 中的 `uid`、原始 CPU tick、guest tick 和 `starttime` 当前为保留零值；预计算百分比才是主要回放字段，详见 [Process 文档](daemon/process.md)。
 

@@ -57,7 +57,7 @@ Block headers are uncompressed and carry first/last timestamps. DataPlayer can t
 | 2 | Process | Process display and precomputed metrics |
 | 3 | IRQ | Hard and soft interrupts |
 | 4 | MSR | perf/PMC metrics |
-| 5 | Network | Interfaces, protocols, and global rates |
+| 5 | Network | Interfaces, protocols, global rates, and per-CPU softnet diagnostics |
 | 6 | IO | Devices, process I/O, and global rates |
 | 7 | Memory | NUMA node memory, huge pages, and vmstat |
 | 8 | Home | Reserved enum value |
@@ -86,10 +86,12 @@ Payloads are not self-describing. Decode them using the corresponding Rust type 
 | VMM | Leading `0x5A` byte plus `VmmPayloadV2` |
 | Process | `DaemonProcessSnapshot` |
 | IRQ | Leading `0xA5` byte plus `IrqPayloadV3` |
-| MSR | `(metrics, summary, cpu_info, source)` |
-| Network | A 10-tuple of interface/protocol lists and four global rates |
+| MSR | `(metrics, summary, cpu_info, source, availability, platform)` |
+| Network | An 11-tuple of interface/protocol lists, four global rates, and `SoftnetStats` |
 | IO | A 6-tuple of devices, process I/O, and four global IOPS/byte rates |
 | Memory | `(Vec<NumaNodeMemory>, GlobalHugepages, VmstatInfo, total_kb)` |
+
+MSR and Network are untagged bincode tuples; after a field change, `.dat` files recorded by an older build are not decodable by the new build.
 
 In Process, `uid`, raw CPU ticks, guest ticks, and `starttime` are currently reserved zero values. Replay primarily uses precomputed percentages; see the [Process guide](daemon/process.md).
 
