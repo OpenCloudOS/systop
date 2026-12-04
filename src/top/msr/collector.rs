@@ -169,8 +169,8 @@ impl PmcSource {
 pub struct PmcAvailability(u32);
 
 impl PmcAvailability {
-    /// Legacy recordings carry no availability word: keep their old behaviour.
-    pub fn legacy() -> Self {
+    #[cfg(test)]
+    pub fn all() -> Self {
         Self((1u32 << slot::COUNT) - 1)
     }
 
@@ -657,7 +657,7 @@ mod tests {
                 total_cpus: 1,
                 ..Default::default()
             },
-            availability: PmcAvailability::legacy(),
+            availability: PmcAvailability::all(),
             last_collect: None,
             ipc_history: VecDeque::new(),
             llc_miss_history: VecDeque::new(),
@@ -731,8 +731,8 @@ mod tests {
         assert!(a.ll());
         assert!(a.missing_names(&p).len() < missing.len());
 
-        let legacy = PmcAvailability::legacy();
-        assert!(legacy.pipeline() && legacy.ll() && legacy.branch());
+        let all = PmcAvailability::all();
+        assert!(all.pipeline() && all.ll() && all.branch());
     }
 
     #[test]

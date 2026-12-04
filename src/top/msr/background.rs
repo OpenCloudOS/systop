@@ -19,15 +19,9 @@ use crate::framework::encoding::{read_snapshot, write_snapshot};
 use super::collector::{
     CpuPmcMetrics, MsrCollector, MsrSnapshot, PmcAvailability, PmcSource, PmcSummary,
 };
-use super::platform::{PlatformInfo, generic};
+use super::platform::PlatformInfo;
 use super::view::{MsrSortBy, MsrView, MsrViewMode};
 use crate::collector::msr::CpuModelInfo;
-
-/// Tag byte marking the v3 MSR payload (adds the platform descriptor).
-/// v2 carried only availability; the untagged 4-tuple is the oldest layout.
-/// Distinct from the IRQ module's tag so trial deserialization cannot mix them.
-const MSR_PAYLOAD_V3_TAG: u8 = 0xB3;
-const MSR_PAYLOAD_V2_TAG: u8 = 0xB2;
 
 /// MSR snapshot: all render data + precomputed sorted CPU indices.
 /// Compute sorted CPU indices for the per-CPU view (pure, from metrics).
@@ -129,61 +123,25 @@ impl Collector for MsrCollectorBg {
     }
 
     fn snapshot_bytes(&self, snap: &MsrSnapshot) -> Option<Vec<u8>> {
-        // v3 adds the platform descriptor so replay renders the labels and
-        // slot names that were actually measured.
-        let mut bytes = write_snapshot(&(
+        write_snapshot(&(
             &snap.metrics,
             &snap.summary,
             &snap.cpu_info,
             &snap.source,
             &snap.availability,
             &snap.platform,
-        ))?;
-        bytes.insert(0, MSR_PAYLOAD_V3_TAG);
-        Some(bytes)
+        ))
     }
 
     fn restore_snapshot(&self, data: &[u8]) -> Result<Option<MsrSnapshot>> {
-        type Metrics = Vec<CpuPmcMetrics>;
-        type Legacy = (Metrics, PmcSummary, CpuModelInfo, PmcSource);
-        type V2 = (
-            Metrics,
-            PmcSummary,
-            CpuModelInfo,
-            PmcSource,
-            PmcAvailability,
-        );
-        type V3 = (
-            Metrics,
+        let (metrics, summary, cpu_info, source, availability, platform): (
+            Vec<CpuPmcMetrics>,
             PmcSummary,
             CpuModelInfo,
             PmcSource,
             PmcAvailability,
             PlatformInfo,
-        );
-
-        let (metrics, summary, cpu_info, source, availability, platform) = match data.first() {
-            Some(&MSR_PAYLOAD_V3_TAG) => {
-                let (m, s, c, src, a, p): V3 = read_snapshot(&data[1..])?;
-                (m, s, c, src, a, p)
-            }
-            Some(&MSR_PAYLOAD_V2_TAG) => {
-                let (m, s, c, src, a): V2 = read_snapshot(&data[1..])?;
-                (m, s, c, src, a, PlatformInfo::from(&generic::spec()))
-            }
-            _ => {
-                // Oldest recordings predate the availability word entirely.
-                let (m, s, c, src): Legacy = read_snapshot(data)?;
-                (
-                    m,
-                    s,
-                    c,
-                    src,
-                    PmcAvailability::legacy(),
-                    PlatformInfo::from(&generic::spec()),
-                )
-            }
-        };
+        ) = read_snapshot(data)?;
         let sorted_indices = sorted_indices_from(&metrics, self.sort_by);
         Ok(Some(MsrSnapshot {
             cpu_info,
@@ -340,6 +298,7 @@ mod tests {
     use super::*;
     use crate::framework::background::Collector;
     use crate::top::msr::collector::CpuPmcMetrics;
+    use crate::top::msr::platform::generic;
 
     fn sample_snapshot(availability: PmcAvailability) -> MsrSnapshot {
         MsrSnapshot {
@@ -376,48 +335,21 @@ mod tests {
     }
 
     #[test]
-    fn v2_snapshot_round_trips_availability() {
+    fn snapshot_round_trips_availability() {
         let bg = MsrCollectorBg::new();
         let mut a = PmcAvailability::default();
         a.mark(0);
         a.mark(1);
         let snap = sample_snapshot(a);
 
-        let bytes = bg.snapshot_bytes(&snap).expect("encode v3");
-        assert_eq!(bytes.first(), Some(&MSR_PAYLOAD_V3_TAG));
+        let bytes = bg.snapshot_bytes(&snap).expect("encode");
         let restored = bg
             .restore_snapshot(&bytes)
-            .expect("decode v3")
+            .expect("decode")
             .expect("snapshot");
         assert_eq!(restored.availability, a);
         assert!(restored.availability.pipeline());
         assert!(!restored.availability.ll());
         assert_eq!(restored.metrics[0].ipc, 1.25);
-    }
-
-    #[test]
-    fn legacy_four_tuple_recordings_still_decode() {
-        let bg = MsrCollectorBg::new();
-        let snap = sample_snapshot(PmcAvailability::default());
-        // Exact layout written by older builds (no tag, no availability word).
-        let legacy = write_snapshot(&(&snap.metrics, &snap.summary, &snap.cpu_info, &snap.source))
-            .expect("encode legacy");
-        assert_ne!(legacy.first(), Some(&MSR_PAYLOAD_V2_TAG));
-
-        let restored = bg
-            .restore_snapshot(&legacy)
-            .expect("decode legacy")
-            .expect("snapshot");
-        assert_eq!(restored.availability, PmcAvailability::legacy());
-        assert_eq!(restored.metrics[0].ipc, 1.25);
-    }
-
-    #[test]
-    fn collect_produces_a_tagged_payload() {
-        let mut bg = MsrCollectorBg::new();
-        let bytes = bg.collect().ok().and_then(|s| bg.snapshot_bytes(&s));
-        if let Some(b) = bytes {
-            assert_eq!(b.first(), Some(&MSR_PAYLOAD_V3_TAG));
-        }
     }
 }

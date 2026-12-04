@@ -960,14 +960,14 @@ mod tests {
     #[test]
     fn fully_available_snapshot_prints_real_values() {
         // x86 generic cache events form a valid ref/miss pair.
-        let text = render(&snapshot_with(PmcAvailability::legacy(), true));
+        let text = render(&snapshot_with(PmcAvailability::all(), true));
         assert!(text.contains("0.00%"), "real zero rates are still shown");
         assert!(!text.contains("N/A"), "nothing should be unavailable");
     }
 
     #[test]
     fn unreliable_platform_ratio_shows_na_but_keeps_absolute_rates() {
-        let text = render(&snapshot(PmcAvailability::legacy()));
+        let text = render(&snapshot(PmcAvailability::all()));
         assert!(text.contains("N/A"), "unreliable ratio must be hidden");
         assert!(
             text.contains("Cache Refills/s"),
