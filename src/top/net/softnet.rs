@@ -4,7 +4,7 @@
 //
 // softnet_stat layout (hex, one row per online CPU):
 //   0 processed  1 dropped  2 time_squeeze  3-8 unused
-//   9 received_rps (2.6.35+)  10 flow_limit_count (3.11+)
+//   9 received_rps = RPS IPI wakeups (2.6.35+)  10 flow_limit_count (3.11+)
 //   11 backlog_len  12 cpu id (5.10+)  13 input_qlen  14 process_qlen (6.x)
 // Older kernels lack the cpu id column, so rows map onto the online CPU list.
 

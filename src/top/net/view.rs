@@ -1072,7 +1072,7 @@ impl NetView {
                     format!("{:.0}/s", t.time_squeeze),
                     warn(t.time_squeeze, Color::Yellow),
                 ),
-                ("rps", format!("{:.0}/s", t.received_rps), Color::White),
+                ("rps_ipi", format!("{:.0}/s", t.received_rps), Color::White),
                 (
                     "flowlim",
                     format!("{:.0}/s", t.flow_limit),
@@ -1151,7 +1151,7 @@ impl NetView {
             "proc/s",
             "drop/s",
             "squeeze/s",
-            "rps/s",
+            "rps_ipi/s",
             "flowlim/s",
             "backlog",
             "NET_RX/s",
@@ -1369,8 +1369,8 @@ impl NetView {
                 Span::styled("RX softirq left work (netdev_budget / budget_usecs)", ds),
             ]),
             Line::from(vec![
-                Span::styled("  rps/s       ", ks),
-                Span::styled("Packets steered to this CPU via RPS IPI", ds),
+                Span::styled("  rps_ipi/s   ", ks),
+                Span::styled("RPS IPI / backlog wakeups (not packet count)", ds),
             ]),
             Line::from(vec![
                 Span::styled("  flowlim/s   ", ks),
@@ -1379,6 +1379,10 @@ impl NetView {
             Line::from(vec![
                 Span::styled("  si% / ksirq ", ks),
                 Span::styled("Softirq CPU time; ksoftirqd thread CPU (deferred)", ds),
+            ]),
+            Line::from(vec![
+                Span::styled("  rps_queues  ", ks),
+                Span::styled("RX queues with a non-zero RPS mask / total queues", ds),
             ]),
             Line::from(vec![
                 Span::styled("  CPUs        ", ks),
@@ -1462,7 +1466,7 @@ fn softnet_napi_lines(sn: &SoftnetStats) -> Vec<Line<'static>> {
             ("dev", n.name.clone(), Color::Cyan),
             ("rx_queues", n.rx_queues.to_string(), Color::White),
             (
-                "rps",
+                "rps_queues",
                 format!("{}/{}", n.rps_queues, n.rx_queues),
                 rps_color,
             ),
@@ -1804,6 +1808,33 @@ mod tests {
         assert!(
             text.contains("n/a"),
             "absent sysfs knobs must say n/a: {text}"
+        );
+    }
+
+    #[test]
+    fn softnet_labels_name_rps_ipi_wakeups_not_packets() {
+        let softnet = SoftnetStats {
+            available: true,
+            columns: 11,
+            online_cpus: 4,
+            total: SoftnetCpu {
+                cpu: u32::MAX,
+                received_rps: 42.0,
+                ..Default::default()
+            },
+            per_cpu: vec![SoftnetCpu {
+                cpu: 0,
+                received_rps: 42.0,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let text = render(softnet);
+        assert!(text.contains("rps_ipi"), "summary label missing: {text}");
+        assert!(text.contains("rps_ipi/s"), "table header missing: {text}");
+        assert!(
+            !text.contains("rps/s"),
+            "old ambiguous label remains: {text}"
         );
     }
 
