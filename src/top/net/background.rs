@@ -15,17 +15,20 @@ use crate::framework::background::{Collector, View};
 use crate::framework::encoding::{read_snapshot, write_snapshot};
 
 use super::collector::{InterfaceType, NetCollector, NetSnapshot};
+use super::qdisc::QdiscSnapshot;
 use super::view::{NetSortBy, NetView, NetViewMode};
 
 /// Commands from the view that affect collection.
 pub enum NetCommand {
     SetSort(NetSortBy),
+    SetDetailIface(Option<String>),
 }
 
 /// Worker-side network collector.
 pub struct NetCollectorBg {
     inner: NetCollector,
     sort_by: NetSortBy,
+    detail_dev: Option<String>,
 }
 
 impl Default for NetCollectorBg {
@@ -39,6 +42,7 @@ impl NetCollectorBg {
         Self {
             inner: NetCollector::new(),
             sort_by: NetSortBy::Name,
+            detail_dev: None,
         }
     }
 
@@ -73,6 +77,7 @@ impl NetCollectorBg {
             total_rx_pkts_per_sec: self.inner.total_rx_pkts_per_sec,
             total_tx_pkts_per_sec: self.inner.total_tx_pkts_per_sec,
             softnet: self.inner.softnet().clone(),
+            qdisc: self.inner.qdisc().clone(),
         }
     }
 }
@@ -85,12 +90,14 @@ impl Collector for NetCollectorBg {
     }
 
     fn collect(&mut self) -> Result<NetSnapshot> {
+        self.inner.set_qdisc_dev(self.detail_dev.clone());
         self.inner.collect()?;
         self.sort_interfaces();
         Ok(self.build_snapshot())
     }
 
     fn collect_cooperative(&mut self, yield_fn: &mut dyn FnMut()) -> Result<NetSnapshot> {
+        self.inner.set_qdisc_dev(self.detail_dev.clone());
         self.inner.collect_cooperative(yield_fn)?;
         self.sort_interfaces();
         Ok(self.build_snapshot())
@@ -100,6 +107,10 @@ impl Collector for NetCollectorBg {
         if let Some(c) = cmd.downcast_ref::<NetCommand>() {
             match c {
                 NetCommand::SetSort(s) => self.sort_by = *s,
+                NetCommand::SetDetailIface(d) => {
+                    self.detail_dev = d.clone();
+                    self.inner.set_qdisc_dev(d.clone());
+                }
             }
         }
     }
@@ -146,6 +157,7 @@ impl Collector for NetCollectorBg {
             total_rx_pkts_per_sec,
             total_tx_pkts_per_sec,
             softnet,
+            qdisc: QdiscSnapshot::default(),
         }))
     }
 }
@@ -296,6 +308,9 @@ impl View for NetViewBg {
                         self.view.detail_iface_name = Some(iface.to_string());
                         self.view.mode = NetViewMode::InterfaceDetail;
                         self.view.detail_scroll = 0;
+                        let _ = self.cmd_tx.send(Box::new(NetCommand::SetDetailIface(Some(
+                            iface.to_string(),
+                        ))));
                     }
                     ModuleAction::Redraw
                 }
@@ -306,6 +321,7 @@ impl View for NetViewBg {
                 KeyCode::Esc | KeyCode::Backspace => {
                     self.view.mode = NetViewMode::Overview;
                     self.view.detail_iface_name = None;
+                    let _ = self.cmd_tx.send(Box::new(NetCommand::SetDetailIface(None)));
                     ModuleAction::BackToHome
                 }
                 KeyCode::Down | KeyCode::Char('j') => {
@@ -585,6 +601,60 @@ mod tests {
         assert_eq!(v.view.mode, NetViewMode::Softnet);
         v.handle_key(None, key(KeyCode::BackTab));
         assert_eq!(v.view.mode, NetViewMode::ProtocolStats);
+    }
+
+    #[test]
+    fn live_detail_collect_renders_real_qdiscs() {
+        use crate::top::net::view::NetViewMode;
+        use ratatui::{Terminal, backend::TestBackend};
+
+        let Ok(entries) = std::fs::read_dir("/sys/class/net") else {
+            return;
+        };
+        let Some(dev) = entries
+            .flatten()
+            .filter_map(|e| e.file_name().to_str().map(str::to_string))
+            .find(|n| n != "lo")
+        else {
+            return;
+        };
+        let mut bg = NetCollectorBg::new();
+        bg.apply_command(Box::new(NetCommand::SetDetailIface(Some(dev.clone()))));
+        let Ok(snap) = bg.collect() else { return };
+        if snap.qdisc.qdiscs.is_empty() {
+            return;
+        }
+        let mut v = NetViewBg::new(mpsc::channel().0);
+        v.view.mode = NetViewMode::InterfaceDetail;
+        v.view.detail_iface_name = Some(dev);
+        let (w, h) = (160u16, 45u16);
+        let area = ratatui::layout::Rect::new(0, 0, w, h);
+        let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
+        terminal.draw(|f| v.render(&snap, f, area)).unwrap();
+        let buf = terminal.backend().buffer();
+        let text = (0..h)
+            .map(|y| (0..w).map(|x| buf[(x, y)].symbol()).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(text.contains("Qdisc of"), "panel missing: {text}");
+        assert!(text.contains("requeues"), "metrics missing: {text}");
+        println!(
+            "live detail: {} qdisc(s), first kind={}",
+            snap.qdisc.qdiscs.len(),
+            snap.qdisc.qdiscs[0].kind
+        );
+    }
+
+    #[test]
+    fn detail_command_drives_the_qdisc_dev() {
+        let mut bg = NetCollectorBg::new();
+        bg.apply_command(Box::new(NetCommand::SetDetailIface(Some(
+            "eth0".to_string(),
+        ))));
+        assert_eq!(bg.inner.qdisc().dev, "eth0");
+        bg.apply_command(Box::new(NetCommand::SetDetailIface(None)));
+        assert!(bg.inner.qdisc().dev.is_empty());
+        assert!(bg.inner.qdisc().qdiscs.is_empty());
     }
 
     #[test]

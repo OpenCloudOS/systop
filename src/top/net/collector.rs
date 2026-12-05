@@ -6,14 +6,16 @@
 
 use std::collections::HashMap;
 use std::collections::VecDeque;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::collector::zero_copy::{HeapBufferReader, ZeroCopyReader};
 
+use super::qdisc::{QdiscSnapshot, dump_qdiscs, ifindex_of};
 use super::softnet::{SoftnetCollector, SoftnetStats};
 
 /// Maximum sparkline history length
 const HISTORY_LEN: usize = 60;
+const QDISC_TTL: Duration = Duration::from_secs(2);
 
 // ============================================================================
 // Data structures
@@ -195,6 +197,8 @@ pub struct NetSnapshot {
     pub total_rx_pkts_per_sec: f64,
     pub total_tx_pkts_per_sec: f64,
     pub softnet: SoftnetStats,
+    /// Live-only detail data; not part of the recorded payload.
+    pub qdisc: QdiscSnapshot,
 }
 
 pub struct NetCollector {
@@ -235,6 +239,9 @@ pub struct NetCollector {
     /// Rate fields are reported as 0 on that first pass instead.
     first_collect: bool,
     softnet: SoftnetCollector,
+    qdisc: QdiscSnapshot,
+    qdisc_dev: Option<String>,
+    qdisc_at: Option<Instant>,
 }
 
 /// Raw TCP counters for delta computation
@@ -301,6 +308,9 @@ impl NetCollector {
             total_tx_pkts_per_sec: 0.0,
             first_collect: true,
             softnet: SoftnetCollector::new(true),
+            qdisc: QdiscSnapshot::default(),
+            qdisc_dev: None,
+            qdisc_at: None,
         }
     }
 
@@ -312,6 +322,47 @@ impl NetCollector {
 
     pub fn softnet(&self) -> &SoftnetStats {
         &self.softnet.stats
+    }
+
+    pub fn qdisc(&self) -> &QdiscSnapshot {
+        &self.qdisc
+    }
+
+    /// Only the interface shown in the detail view is dumped.
+    pub fn set_qdisc_dev(&mut self, dev: Option<String>) {
+        if dev == self.qdisc_dev {
+            return;
+        }
+        self.qdisc_dev = dev;
+        self.qdisc = QdiscSnapshot {
+            dev: self.qdisc_dev.clone().unwrap_or_default(),
+            ..Default::default()
+        };
+        self.qdisc_at = None;
+    }
+
+    fn refresh_qdisc(&mut self, now: Instant) {
+        let Some(dev) = &self.qdisc_dev else {
+            return;
+        };
+        if self
+            .qdisc_at
+            .is_some_and(|t| now.duration_since(t) < QDISC_TTL)
+        {
+            return;
+        }
+        self.qdisc_at = Some(now);
+        let Some(ifindex) = ifindex_of(dev) else {
+            self.qdisc.error = Some("ifindex unavailable".to_string());
+            return;
+        };
+        match dump_qdiscs(ifindex) {
+            Ok(qdiscs) => {
+                self.qdisc.qdiscs = qdiscs;
+                self.qdisc.error = None;
+            }
+            Err(e) => self.qdisc.error = Some(e.to_string()),
+        }
     }
 
     fn collect_softnet(&mut self) {
@@ -337,6 +388,7 @@ impl NetCollector {
         self.collect_netstat();
         self.collect_sockstat();
         self.collect_softnet();
+        self.refresh_qdisc(now);
         // Baselines are now populated; subsequent passes report real rates.
         self.first_collect = false;
 
@@ -362,6 +414,7 @@ impl NetCollector {
         self.collect_sockstat();
         yield_fn();
         self.collect_softnet();
+        self.refresh_qdisc(now);
         // Baselines are now populated; subsequent passes report real rates.
         self.first_collect = false;
 
