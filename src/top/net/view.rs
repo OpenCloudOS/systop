@@ -1413,6 +1413,8 @@ fn kv_line<'a>(items: &[(&str, String, Color)]) -> Line<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::framework::background::Collector;
+    use crate::top::net::background::NetCollectorBg;
     use crate::top::net::collector::{IpStats, SockStats, TcpExtStats, TcpStats, UdpStats};
     use crate::top::net::softnet::{
         FindingKind, FindingLevel, NetFinding, SoftnetCpu, SoftnetStats,
@@ -1492,6 +1494,30 @@ mod tests {
             rows.iter().map(|c| c.cpu).collect::<Vec<_>>(),
             vec![0, 1, 2]
         );
+    }
+
+    #[test]
+    fn live_collect_renders_the_softnet_view() {
+        let mut bg = NetCollectorBg::new();
+        let Ok(_) = bg.collect() else { return };
+        let Ok(snap) = bg.collect() else { return };
+        if !snap.softnet.available {
+            return;
+        }
+        let (w, h) = (160u16, 45u16);
+        let area = Rect::new(0, 0, w, h);
+        let view = NetView {
+            mode: NetViewMode::Softnet,
+            ..NetView::new()
+        };
+        let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
+        terminal.draw(|f| view.render(f, area, &snap)).unwrap();
+        let text = text_of(terminal.backend().buffer(), area);
+        assert!(text.contains("Softnet summary"), "summary missing: {text}");
+        assert!(text.contains("Per-CPU"), "table missing: {text}");
+        assert!(text.contains("NAPI / RPS"), "NAPI panel missing: {text}");
+        assert!(text.contains("Findings"), "findings missing: {text}");
+        println!("live softnet view: {} chars rendered", text.len());
     }
 
     #[test]

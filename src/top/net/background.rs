@@ -438,6 +438,74 @@ mod tests {
     }
 
     #[test]
+    fn live_collect_round_trips_the_real_softnet_payload() {
+        let mut bg = NetCollectorBg::new();
+        let Ok(_) = bg.collect() else { return };
+        let Ok(snap) = bg.collect() else { return };
+        if !snap.softnet.available {
+            return;
+        }
+        assert!(snap.softnet.columns >= 9, "cols={}", snap.softnet.columns);
+        assert!(snap.softnet.online_cpus > 0);
+        assert!(snap.softnet.per_cpu.windows(2).all(|w| w[0].cpu < w[1].cpu));
+        println!(
+            "live softnet: cols={} online={} active={} proc/s={:.0} drop/s={:.0} squeeze/s={:.0} net_rx/s={:.0} findings={} napi={} threads={}",
+            snap.softnet.columns,
+            snap.softnet.online_cpus,
+            snap.softnet.per_cpu.len(),
+            snap.softnet.total.processed,
+            snap.softnet.total.dropped,
+            snap.softnet.total.time_squeeze,
+            snap.softnet.total.net_rx,
+            snap.softnet.findings.len(),
+            snap.softnet.napi.len(),
+            snap.softnet.napi_threads.len(),
+        );
+        let bytes = bg.snapshot_bytes(&snap).expect("encode live snapshot");
+        let restored = bg
+            .restore_snapshot(&bytes)
+            .expect("decode live snapshot")
+            .expect("snapshot");
+        assert_eq!(restored.softnet, snap.softnet);
+        println!("live net payload: {} bytes", bytes.len());
+    }
+
+    #[test]
+    fn e2e_recorded_net_payload_decodes_softnet() {
+        let Some(path) = std::env::var_os("SYSTOP_E2E_DAT") else {
+            return;
+        };
+        use crate::daemon::module::player::DataPlayer;
+        use crate::daemon::module::recorder::ModuleId;
+
+        let mut player = DataPlayer::open(std::path::Path::new(&path)).expect("open .dat");
+        let bg = NetCollectorBg::new();
+        let mut decoded = 0;
+        while let Some(rec) = player.next_record().expect("next record") {
+            if rec.module_id != ModuleId::Net {
+                continue;
+            }
+            let snap = bg
+                .restore_snapshot(&rec.data)
+                .expect("decode recorded net payload")
+                .expect("snapshot");
+            assert!(snap.softnet.available);
+            assert!(snap.softnet.columns >= 9);
+            println!(
+                "e2e tick {}: cols={} online={} active={} proc/s={:.0}",
+                decoded,
+                snap.softnet.columns,
+                snap.softnet.online_cpus,
+                snap.softnet.per_cpu.len(),
+                snap.softnet.total.processed
+            );
+            decoded += 1;
+        }
+        assert!(decoded > 0, "no net records in {path:?}");
+        println!("e2e: decoded {decoded} recorded net snapshots with softnet");
+    }
+
+    #[test]
     fn snapshot_round_trips_softnet_without_a_version_tag() {
         let bg = NetCollectorBg::new();
         let snap = sample_snapshot();
