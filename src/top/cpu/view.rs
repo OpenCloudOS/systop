@@ -1014,26 +1014,29 @@ mod tests {
     }
 
     #[test]
-    fn barchart_reaches_the_last_cpu_on_a_384_cpu_host() {
+    fn barchart_reaches_the_last_cpu_on_large_hosts() {
         use crate::top::cpu::background::CpuSnapshot;
         use ratatui::{Terminal, backend::TestBackend};
 
-        let snap = CpuSnapshot {
-            usages: (0..384).map(|i| usage(i, 10.0)).collect(),
-            ..Default::default()
-        };
-        let mut v = CpuView::new(None);
-        v.last_page(384);
-        let (w, h) = (160u16, 45u16);
-        let area = Rect::new(0, 0, w, h);
-        let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
-        terminal.draw(|f| v.render(f, area, &snap)).unwrap();
-        let buf = terminal.backend().buffer();
-        let text = (0..h)
-            .map(|y| (0..w).map(|x| buf[(x, y)].symbol()).collect::<String>())
-            .collect::<Vec<_>>()
-            .join("\n");
-        assert!(text.contains("CPU383"), "last CPU page missing: {text}");
+        for cpus in [384usize, 1024] {
+            let snap = CpuSnapshot {
+                usages: (0..cpus).map(|i| usage(i, 10.0)).collect(),
+                ..Default::default()
+            };
+            let mut v = CpuView::new(None);
+            v.last_page(cpus);
+            let (w, h) = (160u16, 45u16);
+            let area = Rect::new(0, 0, w, h);
+            let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
+            terminal.draw(|f| v.render(f, area, &snap)).unwrap();
+            let buf = terminal.backend().buffer();
+            let text = (0..h)
+                .map(|y| (0..w).map(|x| buf[(x, y)].symbol()).collect::<String>())
+                .collect::<Vec<_>>()
+                .join("\n");
+            let last = format!("CPU{}", cpus - 1);
+            assert!(text.contains(&last), "{last} missing: {text}");
+        }
     }
 
     #[test]

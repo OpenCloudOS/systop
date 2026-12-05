@@ -295,45 +295,56 @@ mod tests {
     }
 
     #[test]
-    fn stat_reader_covers_384_cpus_beyond_the_initial_buffer() {
-        let mut content = Vec::new();
-        content.extend_from_slice(b"cpu  1 1 1 1 1 1 1 1 1 1\n");
-        for id in 0..384 {
-            content.extend_from_slice(
-                format!("cpu{id} 1234567890 0 1234567890 1234567890 0 0 0 0 0 0\n").as_bytes(),
+    fn stat_reader_covers_large_cpu_counts_beyond_the_initial_buffer() {
+        for cpus in [384usize, 1024] {
+            let mut content = Vec::new();
+            content.extend_from_slice(b"cpu  1 1 1 1 1 1 1 1 1 1\n");
+            for id in 0..cpus {
+                content.extend_from_slice(
+                    format!("cpu{id} 1234567890 0 1234567890 1234567890 0 0 0 0 0 0\n").as_bytes(),
+                );
+            }
+            let cpu_section_len = content.len();
+            // Simulate the wide `intr` line of a many-CPU host without making
+            // the reader pull the whole file into its buffer.
+            content.extend_from_slice(b"intr ");
+            content.extend(std::iter::repeat_n(b'1', 200_000));
+            content.extend_from_slice(b"\nctxt 5\n");
+            let path = format!(
+                "{}/target/cpu-stat-{cpus}-test.dat",
+                env!("CARGO_MANIFEST_DIR")
+            );
+            std::fs::write(&path, &content).expect("write synthetic stat");
+
+            let mut c = CpuCollector {
+                reader: HeapBufferReader::new(8192),
+                freq_reader: ZeroCopyReader::new(),
+                prev_stats: Vec::new(),
+                cpu_count: cpus,
+                topologies: Vec::new(),
+                usages: Vec::new(),
+            };
+            let stats = c
+                .read_stats_from(&path)
+                .unwrap_or_else(|e| panic!("{cpus} CPUs: {e}"));
+            let capacity = c.reader.capacity();
+            let _ = std::fs::remove_file(&path);
+
+            assert_eq!(stats.len(), cpus, "{cpus} CPU lines were truncated");
+            assert_eq!(stats.last().unwrap().cpu_id, cpus - 1);
+            assert!(
+                capacity >= cpu_section_len,
+                "{cpus} CPUs: cap={capacity}, section={cpu_section_len}"
+            );
+            assert!(
+                capacity < content.len(),
+                "{cpus} CPUs: the full intr line must not be buffered: cap={capacity}"
+            );
+            assert!(
+                (cpus * 160).max(16384) >= cpu_section_len,
+                "{cpus} CPUs: initial buffer formula is too small"
             );
         }
-        let cpu_section_len = content.len();
-        // Simulate the wide `intr` line of a many-CPU host without making the
-        // reader pull the whole file into its buffer.
-        content.extend_from_slice(b"intr ");
-        content.extend(std::iter::repeat_n(b'1', 200_000));
-        content.extend_from_slice(b"\nctxt 5\n");
-        let path = format!(
-            "{}/target/cpu-stat-384-test.dat",
-            env!("CARGO_MANIFEST_DIR")
-        );
-        std::fs::write(&path, &content).expect("write synthetic stat");
-
-        let mut c = CpuCollector {
-            reader: HeapBufferReader::new(8192),
-            freq_reader: ZeroCopyReader::new(),
-            prev_stats: Vec::new(),
-            cpu_count: 384,
-            topologies: Vec::new(),
-            usages: Vec::new(),
-        };
-        let stats = c.read_stats_from(&path).expect("read synthetic stat");
-        let capacity = c.reader.capacity();
-        let _ = std::fs::remove_file(&path);
-
-        assert_eq!(stats.len(), 384, "CPU lines were truncated");
-        assert_eq!(stats.last().unwrap().cpu_id, 383);
-        assert!(capacity >= cpu_section_len, "cap={capacity}");
-        assert!(
-            capacity < content.len(),
-            "the full intr line must not be buffered: cap={capacity}"
-        );
     }
 
     #[test]

@@ -260,6 +260,28 @@ mod tests {
     }
 
     #[test]
+    fn snapshot_round_trips_1024_cpus() {
+        let bg = CpuCollectorBg::new().expect("collector");
+        let snap = CpuSnapshot {
+            usages: (0..1024)
+                .map(|cpu_id| CpuUsage {
+                    cpu_id,
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let bytes = bg.snapshot_bytes(&snap).expect("encode 1024 CPUs");
+        let restored = bg
+            .restore_snapshot(&bytes)
+            .expect("decode 1024 CPUs")
+            .expect("snapshot");
+        assert_eq!(restored.usages.len(), 1024);
+        assert_eq!(restored.usages.last().unwrap().cpu_id, 1023);
+        assert!(restored.replay);
+    }
+
+    #[test]
     fn m_still_cycles_view_mode() {
         let mut v = CpuViewBg::new(None);
         assert_eq!(v.view.mode, CpuViewMode::BarChart);
