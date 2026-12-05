@@ -16,6 +16,7 @@ use ratatui::{
 };
 
 use super::collector::{InterfaceType, NetInterface, NetSnapshot};
+use super::qdisc::{QdiscInfo, handle_str};
 use super::softnet::{FindingLevel, SoftnetCpu, SoftnetStats};
 use crate::framework::keymap;
 use crate::framework::widgets::{
@@ -550,10 +551,11 @@ impl NetView {
         let chunks = Layout::default()
             .direction(Direction::Vertical)
             .constraints([
-                Constraint::Length(5), // Header info
-                Constraint::Length(3), // Sparkline RX
-                Constraint::Length(3), // Sparkline TX
-                Constraint::Min(10),   // Counter table
+                Constraint::Length(5),      // Header info
+                Constraint::Length(3),      // Sparkline RX
+                Constraint::Length(3),      // Sparkline TX
+                Constraint::Percentage(45), // Counter table
+                Constraint::Min(0),         // Qdisc
             ])
             .split(area);
 
@@ -692,6 +694,43 @@ impl NetView {
 
             let table = Table::new(rows, widths).header(header);
             frame.render_widget(table, inner);
+        }
+
+        // Qdisc
+        {
+            let qs = &snap.qdisc;
+            let block = Block::default()
+                .title(format!(" Qdisc of {} [j/k: scroll] ", iface.name))
+                .borders(Borders::ALL)
+                .border_style(Style::default().fg(Color::DarkGray));
+            let inner = block.inner(chunks[4]);
+            frame.render_widget(block, chunks[4]);
+
+            let mut lines: Vec<Line> = Vec::new();
+            if qs.dev != iface.name {
+                lines.push(Line::from(Span::styled(
+                    "  qdisc data unavailable (live-only; waiting or replay)",
+                    Style::default().fg(Color::DarkGray),
+                )));
+            } else if let Some(e) = &qs.error {
+                lines.push(Line::from(Span::styled(
+                    format!("  qdisc dump failed: {e}"),
+                    Style::default().fg(Color::Red),
+                )));
+            } else if qs.qdiscs.is_empty() {
+                lines.push(Line::from(Span::styled(
+                    "  no qdisc reported",
+                    Style::default().fg(Color::DarkGray),
+                )));
+            } else {
+                for q in &qs.qdiscs {
+                    lines.push(qdisc_line(q));
+                }
+            }
+            let h = inner.height as usize;
+            let scroll = self.detail_scroll.min(lines.len().saturating_sub(h));
+            let visible: Vec<Line> = lines.into_iter().skip(scroll).take(h).collect();
+            frame.render_widget(Paragraph::new(visible), inner);
         }
     }
 
@@ -1261,6 +1300,40 @@ impl NetView {
                 Span::styled("Mini bandwidth history graph", ds),
             ]),
             Line::from(""),
+            Line::from(vec![Span::styled("  Interface detail / Qdisc:", hs)]),
+            Line::from(vec![
+                Span::styled("  qdisc       ", ks),
+                Span::styled("Queuing algorithm (mq, fq_codel, noqueue, ...)", ds),
+            ]),
+            Line::from(vec![
+                Span::styled("  parent      ", ks),
+                Span::styled("Parent handle; root / clsact or major:minor", ds),
+            ]),
+            Line::from(vec![
+                Span::styled("  sent/packets", ks),
+                Span::styled("Bytes and packets enqueued (cumulative)", ds),
+            ]),
+            Line::from(vec![
+                Span::styled("  drops       ", ks),
+                Span::styled("Packets dropped for lack of resources", ds),
+            ]),
+            Line::from(vec![
+                Span::styled("  overlimits  ", ks),
+                Span::styled("Enqueues over the configured limit", ds),
+            ]),
+            Line::from(vec![
+                Span::styled("  requeues    ", ks),
+                Span::styled("Packets re-queued after a failed dequeue", ds),
+            ]),
+            Line::from(vec![
+                Span::styled("  qlen/backlog", ks),
+                Span::styled("Current queue length and backlog bytes", ds),
+            ]),
+            Line::from(vec![
+                Span::styled("  j/k         ", ks),
+                Span::styled("Scroll the qdisc list", ds),
+            ]),
+            Line::from(""),
             Line::from(vec![Span::styled("  Protocol Stats:", hs)]),
             Line::from(vec![
                 Span::styled("  TCP Estab   ", ks),
@@ -1437,6 +1510,41 @@ fn softnet_napi_lines(sn: &SoftnetStats) -> Vec<Line<'static>> {
     lines
 }
 
+fn qdisc_line(q: &QdiscInfo) -> Line<'static> {
+    let opt = |v: Option<u32>| v.map_or_else(|| "n/a".to_string(), |v| format_count(v as u64));
+    let color = |v: Option<u32>, c: Color| {
+        if v.unwrap_or(0) > 0 { c } else { Color::White }
+    };
+    kv_line(&[
+        ("qdisc", q.kind.clone(), Color::Cyan),
+        ("parent", handle_str(q.parent), Color::DarkGray),
+        ("handle", handle_str(q.handle), Color::DarkGray),
+        (
+            "sent",
+            q.bytes.map_or_else(|| "n/a".to_string(), format_bytes),
+            Color::White,
+        ),
+        (
+            "packets",
+            q.packets.map_or_else(|| "n/a".to_string(), format_count),
+            Color::White,
+        ),
+        ("drops", opt(q.drops), color(q.drops, Color::Red)),
+        (
+            "overlimits",
+            opt(q.overlimits),
+            color(q.overlimits, Color::Red),
+        ),
+        (
+            "requeues",
+            opt(q.requeues),
+            color(q.requeues, Color::Yellow),
+        ),
+        ("qlen", opt(q.qlen), Color::White),
+        ("backlog", opt(q.backlog), Color::White),
+    ])
+}
+
 /// Create a counter row for RX/TX table
 fn counter_row<'a>(label: &'a str, rx: u64, tx: u64) -> Row<'a> {
     let err_style = |v: u64| -> Style {
@@ -1508,6 +1616,7 @@ mod tests {
             total_rx_pkts_per_sec: 0.0,
             total_tx_pkts_per_sec: 0.0,
             softnet,
+            qdisc: crate::top::net::qdisc::QdiscSnapshot::default(),
         }
     }
 
@@ -1581,6 +1690,48 @@ mod tests {
         assert!(text.contains("NAPI / RPS"), "NAPI panel missing: {text}");
         assert!(text.contains("Findings"), "findings missing: {text}");
         println!("live softnet view: {} chars rendered", text.len());
+    }
+
+    #[test]
+    fn detail_shows_qdisc_algorithm_and_requeues() {
+        use crate::top::net::collector::{NetDevCounters, NetDevRates};
+        use crate::top::net::qdisc::{QdiscInfo, QdiscSnapshot};
+        use std::collections::VecDeque;
+
+        let mut snap = snapshot(SoftnetStats::default());
+        snap.interfaces = vec![NetInterface {
+            name: "eth0".to_string(),
+            counters: NetDevCounters::default(),
+            rates: NetDevRates::default(),
+            iface_type: InterfaceType::Physical,
+            speed_mbps: 1000,
+            oper_state: "up".to_string(),
+            rx_history: VecDeque::new(),
+            tx_history: VecDeque::new(),
+        }];
+        snap.qdisc = QdiscSnapshot {
+            dev: "eth0".to_string(),
+            qdiscs: vec![QdiscInfo {
+                kind: "fq_codel".to_string(),
+                parent: 0xFFFF_FFFF,
+                handle: 0,
+                requeues: Some(7),
+                ..Default::default()
+            }],
+            error: None,
+        };
+        let mut v = NetView::new();
+        v.mode = NetViewMode::InterfaceDetail;
+        v.detail_iface_name = Some("eth0".to_string());
+        let (w, h) = (160u16, 45u16);
+        let area = Rect::new(0, 0, w, h);
+        let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
+        terminal.draw(|f| v.render(f, area, &snap)).unwrap();
+        let text = text_of(terminal.backend().buffer(), area);
+        assert!(text.contains("Qdisc of eth0"), "panel missing: {text}");
+        assert!(text.contains("fq_codel"), "algorithm missing: {text}");
+        assert!(text.contains("requeues"), "requeues missing: {text}");
+        assert!(text.contains("parent"), "parent missing: {text}");
     }
 
     #[test]
