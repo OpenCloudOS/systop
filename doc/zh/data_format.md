@@ -91,7 +91,7 @@ payload 使用 `bincode::serialize()` 的 bincode 1.3 legacy 配置：Little-End
 | IO | 设备、进程 I/O 与四个全局 IOPS/字节速率组成的 6 元组 |
 | Memory | `(Vec<NumaNodeMemory>, GlobalHugepages, VmstatInfo, total_kb)` |
 
-MSR 和 Network 载荷是无版本标记的 bincode 元组；字段发生变化后，旧版本录制的 `.dat` 不能被新版本回放。
+MSR 和 Network 载荷是无版本标记的 bincode 元组；字段发生变化后，旧版本录制的 `.dat` 不能被新版本回放。接口详情的 qdisc 数据是 live-only，不属于 Network 载荷。
 
 Process 中的 `uid`、原始 CPU tick、guest tick 和 `starttime` 当前为保留零值；预计算百分比才是主要回放字段，详见 [Process 文档](daemon/process.md)。
 

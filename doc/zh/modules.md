@@ -15,7 +15,7 @@
 | IO | IOPS、吞吐、util | aqu-sz、await、inflight、PSI | 当前数据源没有可靠错误计数，显示不支持而非 0 |
 | Network | 速率、链路带宽占比 | 重传、listen drop、timeout、orphan、tw、time_squeeze | 接口和协议错误/丢包、backlog 丢包 |
 
-load 和 PSI 属于外部信号，不写入模块 `.dat` payload；replay 中显示未录制而不是 0。配色只用于提醒，阈值不是通用 SLA。
+load、PSI 和接口详情的 qdisc 数据属于外部/live-only 信号，不写入模块 `.dat` payload；replay 中显示未录制而不是 0。配色只用于提醒，阈值不是通用 SLA。
 
 ## CPU（`cpu`）
 
@@ -79,12 +79,13 @@ systop irq --cpu 0-15
 
 ## Network（`net`）
 
-来源为 `/proc/net/dev`、`/sys/class/net/<dev>/statistics/`、接口 speed/type、`/proc/net/snmp`、`netstat`、`sockstat`、`/proc/net/softnet_stat`、`/proc/softirqs`、`/proc/stat`、`net.core` sysctl 以及 NAPI/RPS sysfs 配置。
+来源为 `/proc/net/dev`、`/sys/class/net/<dev>/statistics/`、接口 speed/type、`/proc/net/snmp`、`netstat`、`sockstat`、`/proc/net/softnet_stat`、`/proc/softirqs`、`/proc/stat`、`net.core` sysctl、NAPI/RPS sysfs 配置，以及 `RTM_GETQDISC` netlink dump。
 
 - 接口字节、包、错误、丢弃、FIFO、collision 等计数和速率；
 - TCP/UDP/IP 与 socket 状态，包括重传、listen drop、timeout、orphan、tw 等可用字段；
 - 物理和虚拟接口按类型区分，虚拟接口可隐藏。
 - 默认 Overview 顶部有 `softnet` 摘要行，展示 proc/drop/squeeze/NET_RX 总速率和 `[n]` 入口提示；`Softnet` 视图按 CPU 展示 processed、dropped、time_squeeze、RPS、flow limit、backlog 速率，以及 NET_RX 软中断、si% 和 ksoftirqd / threaded NAPI 线程 CPU%。旧内核缺少的列显示 `n/a`；首页只读取 softnet_stat 汇总。
+- 接口详情列出该设备的 qdisc 实例（`TCA_KIND`、parent/handle）及 sent 字节/包数、drops、overlimits、requeues、qlen、backlog。优先用 `TCA_STATS2`，旧内核回退到 `TCA_STATS`（此时 requeues 显示 `n/a`）。只 dump 当前详情设备，每 2 秒刷新；这是 live-only 数据，不录制到 `.dat`，回放时显示未采集。`j`/`k` 滚动 qdisc 列表。
 - 诊断规则包括 backlog 丢包、持续预算耗尽、软中断过载、flow limit、RX 负载不均和 ksoftirqd / NAPI 线程打满。不使用 eBPF，也不联动 trigger。
 
 当前**没有** `tx_queue_len`、`tx_timeout`、`vhost_net_*` 或 `bridge_fdb_entries` 的统一采集字段。`Tab` 循环切换接口/协议/softnet，`v` 切虚拟接口，`p` 进入协议统计，`n` 进入按 CPU 的 softnet 视图。

@@ -15,7 +15,7 @@ This reference describes current data sources, metric semantics, and primary int
 | IO | IOPS, throughput, util | aqu-sz, await, inflight, PSI | No reliable error counter in current sources; reports unsupported instead of 0 |
 | Network | Rates and link-bandwidth utilization | Retransmits, listen drops, timeouts, orphan, tw, time_squeeze | Interface/protocol errors/drops and backlog drops |
 
-Load and PSI are external signals rather than fields in module `.dat` payloads. Replay shows them as unrecorded instead of zero. Colors highlight values; their thresholds are not universal SLAs.
+Load, PSI and qdisc detail data are external/live-only signals rather than fields in module `.dat` payloads. Replay shows them as unrecorded instead of zero. Colors highlight values; their thresholds are not universal SLAs.
 
 ## CPU (`cpu`)
 
@@ -79,12 +79,13 @@ systop irq --cpu 0-15
 
 ## Network (`net`)
 
-Sources include `/proc/net/dev`, `/sys/class/net/<dev>/statistics/`, interface speed/type, `/proc/net/snmp`, `netstat`, `sockstat`, `/proc/net/softnet_stat`, `/proc/softirqs`, `/proc/stat`, `net.core` sysctls, and NAPI/RPS sysfs knobs.
+Sources include `/proc/net/dev`, `/sys/class/net/<dev>/statistics/`, interface speed/type, `/proc/net/snmp`, `netstat`, `sockstat`, `/proc/net/softnet_stat`, `/proc/softirqs`, `/proc/stat`, `net.core` sysctls, NAPI/RPS sysfs knobs, and an `RTM_GETQDISC` netlink dump.
 
 - Interface bytes, packets, errors, drops, FIFO, collision, and related counters/rates;
 - Available TCP/UDP/IP and socket fields including retransmits, listen drops, timeouts, orphan, and tw;
 - Physical and virtual interfaces are distinguished by type, and virtual interfaces can be hidden.
 - The default Overview shows a `softnet` strip with aggregate proc/drop/squeeze/NET_RX rates and the `[n]` entry hint; `Softnet` shows per-CPU processed/dropped/time_squeeze/RPS/flow-limit/backlog rates, NET_RX softirq rate, si%, and ksoftirqd / threaded-NAPI CPU%. Columns absent from older kernels render as `n/a`; the homepage reads softnet_stat only.
+- The interface detail view lists the device's qdisc instances (`TCA_KIND`, parent/handle) with sent bytes/packets, drops, overlimits, requeues, qlen and backlog. It uses `TCA_STATS2` and falls back to the legacy `TCA_STATS` on old kernels (`requeues` shows `n/a` there). Only the device currently in detail is dumped, refreshed every 2s; this data is live-only and is not recorded in `.dat`, so replay shows it as unavailable. `j`/`k` scrolls the qdisc list.
 - Diagnosis rules report backlog drops, sustained budget exhaustion, softirq overload, flow limiting, RX imbalance, and saturated ksoftirqd/NAPI threads. No eBPF or trigger rules are involved.
 
 The current collector does **not** expose unified `tx_queue_len`, `tx_timeout`, `vhost_net_*`, or `bridge_fdb_entries` fields. `Tab` cycles interfaces/protocols/softnet, `v` toggles virtual interfaces, `p` opens protocol statistics, and `n` opens the per-CPU softnet view.

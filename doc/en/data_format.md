@@ -91,7 +91,7 @@ Payloads are not self-describing. Decode them using the corresponding Rust type 
 | IO | A 6-tuple of devices, process I/O, and four global IOPS/byte rates |
 | Memory | `(Vec<NumaNodeMemory>, GlobalHugepages, VmstatInfo, total_kb)` |
 
-MSR and Network are untagged bincode tuples; after a field change, `.dat` files recorded by an older build are not decodable by the new build.
+MSR and Network are untagged bincode tuples; after a field change, `.dat` files recorded by an older build are not decodable by the new build. Qdisc detail data is live-only and is not part of the Network payload.
 
 In Process, `uid`, raw CPU ticks, guest ticks, and `starttime` are currently reserved zero values. Replay primarily uses precomputed percentages; see the [Process guide](daemon/process.md).
 
