@@ -1014,6 +1014,29 @@ mod tests {
     }
 
     #[test]
+    fn barchart_reaches_the_last_cpu_on_a_384_cpu_host() {
+        use crate::top::cpu::background::CpuSnapshot;
+        use ratatui::{Terminal, backend::TestBackend};
+
+        let snap = CpuSnapshot {
+            usages: (0..384).map(|i| usage(i, 10.0)).collect(),
+            ..Default::default()
+        };
+        let mut v = CpuView::new(None);
+        v.last_page(384);
+        let (w, h) = (160u16, 45u16);
+        let area = Rect::new(0, 0, w, h);
+        let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
+        terminal.draw(|f| v.render(f, area, &snap)).unwrap();
+        let buf = terminal.backend().buffer();
+        let text = (0..h)
+            .map(|y| (0..w).map(|x| buf[(x, y)].symbol()).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(text.contains("CPU383"), "last CPU page missing: {text}");
+    }
+
+    #[test]
     fn cpu_help_documents_tab_and_sort() {
         let rows = keymap::module_help_rows("CPU");
         let keys: Vec<&str> = rows.iter().map(|(k, _)| *k).collect();
