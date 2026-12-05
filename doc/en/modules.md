@@ -84,7 +84,7 @@ Sources include `/proc/net/dev`, `/sys/class/net/<dev>/statistics/`, interface s
 - Interface bytes, packets, errors, drops, FIFO, collision, and related counters/rates;
 - Available TCP/UDP/IP and socket fields including retransmits, listen drops, timeouts, orphan, and tw;
 - Physical and virtual interfaces are distinguished by type, and virtual interfaces can be hidden.
-- `Softnet` shows per-CPU processed/dropped/time_squeeze/RPS/flow-limit/backlog rates, NET_RX softirq rate, si%, and ksoftirqd / threaded-NAPI CPU%. Columns absent from older kernels render as `n/a`; the homepage reads softnet_stat only.
+- The default Overview shows a `softnet` strip with aggregate proc/drop/squeeze/NET_RX rates and the `[n]` entry hint; `Softnet` shows per-CPU processed/dropped/time_squeeze/RPS/flow-limit/backlog rates, NET_RX softirq rate, si%, and ksoftirqd / threaded-NAPI CPU%. Columns absent from older kernels render as `n/a`; the homepage reads softnet_stat only.
 - Diagnosis rules report backlog drops, sustained budget exhaustion, softirq overload, flow limiting, RX imbalance, and saturated ksoftirqd/NAPI threads. No eBPF or trigger rules are involved.
 
 The current collector does **not** expose unified `tx_queue_len`, `tx_timeout`, `vhost_net_*`, or `bridge_fdb_entries` fields. `Tab` cycles interfaces/protocols/softnet, `v` toggles virtual interfaces, `p` opens protocol statistics, and `n` opens the per-CPU softnet view.

@@ -84,7 +84,7 @@ systop irq --cpu 0-15
 - 接口字节、包、错误、丢弃、FIFO、collision 等计数和速率；
 - TCP/UDP/IP 与 socket 状态，包括重传、listen drop、timeout、orphan、tw 等可用字段；
 - 物理和虚拟接口按类型区分，虚拟接口可隐藏。
-- `Softnet` 视图按 CPU 展示 processed、dropped、time_squeeze、RPS、flow limit、backlog 速率，以及 NET_RX 软中断、si% 和 ksoftirqd / threaded NAPI 线程 CPU%。旧内核缺少的列显示 `n/a`；首页只读取 softnet_stat 汇总。
+- 默认 Overview 顶部有 `softnet` 摘要行，展示 proc/drop/squeeze/NET_RX 总速率和 `[n]` 入口提示；`Softnet` 视图按 CPU 展示 processed、dropped、time_squeeze、RPS、flow limit、backlog 速率，以及 NET_RX 软中断、si% 和 ksoftirqd / threaded NAPI 线程 CPU%。旧内核缺少的列显示 `n/a`；首页只读取 softnet_stat 汇总。
 - 诊断规则包括 backlog 丢包、持续预算耗尽、软中断过载、flow limit、RX 负载不均和 ksoftirqd / NAPI 线程打满。不使用 eBPF，也不联动 trigger。
 
 当前**没有** `tx_queue_len`、`tx_timeout`、`vhost_net_*` 或 `bridge_fdb_entries` 的统一采集字段。`Tab` 循环切换接口/协议/softnet，`v` 切虚拟接口，`p` 进入协议统计，`n` 进入按 CPU 的 softnet 视图。
