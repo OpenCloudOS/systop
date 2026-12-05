@@ -541,6 +541,36 @@ mod tests {
     }
 
     #[test]
+    fn n_key_actually_renders_the_softnet_view() {
+        use crate::framework::background::View;
+        use ratatui::{Terminal, backend::TestBackend};
+
+        let mut bg = NetCollectorBg::new();
+        let Ok(_) = bg.collect() else { return };
+        let Ok(snap) = bg.collect() else { return };
+        if !snap.softnet.available {
+            return;
+        }
+        let (tx, _rx) = mpsc::channel();
+        let mut v = NetViewBg::new(tx);
+        assert_eq!(
+            v.handle_key(Some(&snap), key(KeyCode::Char('n'))),
+            ModuleAction::Redraw
+        );
+        let (w, h) = (160u16, 45u16);
+        let area = ratatui::layout::Rect::new(0, 0, w, h);
+        let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
+        terminal.draw(|f| v.render(&snap, f, area)).unwrap();
+        let buf = terminal.backend().buffer();
+        let text = (0..h)
+            .map(|y| (0..w).map(|x| buf[(x, y)].symbol()).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(text.contains("Softnet summary"), "got: {text}");
+        assert!(text.contains("Per-CPU"), "table missing: {text}");
+    }
+
+    #[test]
     fn tab_cycles_all_three_views_in_both_directions() {
         let (tx, _rx) = mpsc::channel();
         let mut v = NetViewBg::new(tx);

@@ -209,7 +209,10 @@ fn use_band(snap: &NetSnapshot) -> UseBand {
         .sum();
     let sn = &snap.softnet;
     if sn.available {
-        sat.push(rate_cell("squeeze", sn.total.time_squeeze, (0.01, 100.0)));
+        sat.insert(
+            0,
+            rate_cell("squeeze", sn.total.time_squeeze, (0.01, 100.0)),
+        );
     }
     let mut err = vec![
         rate_cell("err", err_rate, (0.01, 1.0)),
@@ -218,7 +221,7 @@ fn use_band(snap: &NetSnapshot) -> UseBand {
         rate_cell("udp-inerr", snap.udp_stats.in_errors_rate, (0.01, 1.0)),
     ];
     if sn.available {
-        err.push(rate_cell("backlog-drop", sn.total.dropped, (0.01, 1.0)));
+        err.insert(0, rate_cell("backlog-drop", sn.total.dropped, (0.01, 1.0)));
     }
 
     UseBand::new(util, sat, err)
@@ -311,12 +314,72 @@ impl NetView {
             .direction(Direction::Vertical)
             .constraints([
                 Constraint::Length(UseBand::HEIGHT), // USE band
+                Constraint::Length(1),               // Softnet strip
                 Constraint::Min(5),                  // Interface table
             ])
             .split(area);
 
         render_use_band(frame, chunks[0], &use_band(snap));
-        self.render_interface_table(frame, chunks[1], snap);
+        self.render_softnet_strip(frame, chunks[1], &snap.softnet);
+        self.render_interface_table(frame, chunks[2], snap);
+    }
+
+    /// The USE band drops cells from the tail on narrow terminals, so the
+    /// receive-path summary gets its own row instead of being appended there.
+    fn render_softnet_strip(&self, frame: &mut Frame, area: Rect, sn: &SoftnetStats) {
+        let dim = Style::default().fg(Color::DarkGray);
+        if !sn.available {
+            frame.render_widget(
+                Paragraph::new(" softnet: /proc/net/softnet_stat unavailable").style(dim),
+                area,
+            );
+            return;
+        }
+        let t = &sn.total;
+        let warn = |v: f64| {
+            if v > 0.0 {
+                Style::default().fg(Color::Red).add_modifier(Modifier::BOLD)
+            } else {
+                Style::default().fg(Color::White)
+            }
+        };
+        let line = Line::from(vec![
+            Span::styled(
+                " softnet ",
+                Style::default()
+                    .fg(Color::Cyan)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                "[n] ",
+                Style::default()
+                    .fg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                format!("proc {:.0}/s  ", t.processed),
+                Style::default().fg(Color::White),
+            ),
+            Span::styled(format!("drop {:.0}/s  ", t.dropped), warn(t.dropped)),
+            Span::styled(
+                format!("squeeze {:.0}/s  ", t.time_squeeze),
+                if t.time_squeeze > 0.0 {
+                    Style::default().fg(Color::Yellow)
+                } else {
+                    Style::default().fg(Color::White)
+                },
+            ),
+            Span::styled(
+                format!(
+                    "NET_RX {:.0}/s  active {}/{}  ",
+                    t.net_rx,
+                    sn.per_cpu.len(),
+                    sn.online_cpus
+                ),
+                Style::default().fg(Color::White),
+            ),
+        ]);
+        frame.render_widget(Paragraph::new(line), area);
     }
 
     fn render_interface_table(&self, frame: &mut Frame, area: Rect, snap: &NetSnapshot) {
@@ -1518,6 +1581,40 @@ mod tests {
         assert!(text.contains("NAPI / RPS"), "NAPI panel missing: {text}");
         assert!(text.contains("Findings"), "findings missing: {text}");
         println!("live softnet view: {} chars rendered", text.len());
+    }
+
+    #[test]
+    fn overview_shows_the_softnet_strip_on_a_narrow_terminal() {
+        let softnet = SoftnetStats {
+            available: true,
+            columns: 11,
+            online_cpus: 32,
+            total: SoftnetCpu {
+                cpu: u32::MAX,
+                processed: 151.0,
+                dropped: 3.0,
+                time_squeeze: 2.0,
+                ..Default::default()
+            },
+            per_cpu: vec![SoftnetCpu {
+                cpu: 3,
+                processed: 151.0,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let snap = snapshot(softnet);
+        let (w, h) = (80u16, 24u16);
+        let area = Rect::new(0, 0, w, h);
+        let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
+        terminal
+            .draw(|f| NetView::new().render(f, area, &snap))
+            .unwrap();
+        let text = text_of(terminal.backend().buffer(), area);
+        assert!(text.contains("softnet"), "strip missing: {text}");
+        assert!(text.contains("proc 151/s"), "rates missing: {text}");
+        assert!(text.contains("drop 3/s"), "drops missing: {text}");
+        assert!(text.contains("softnet [n]"), "entry hint missing: {text}");
     }
 
     #[test]
