@@ -174,6 +174,11 @@ impl HeapBufferReader {
     pub fn capacity(&self) -> usize {
         self.buffer.len()
     }
+
+    /// Double the buffer after a caller detected a truncated pread.
+    pub fn grow(&mut self) {
+        self.buffer.resize(self.buffer.len() * 2, 0);
+    }
 }
 
 impl Default for HeapBufferReader {

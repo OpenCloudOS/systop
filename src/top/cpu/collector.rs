@@ -105,8 +105,9 @@ impl CpuCollector {
         let topologies = Self::load_topologies(cpu_count);
 
         Ok(Self {
-            // /proc/stat can be large on many-CPU systems: ~70 bytes per CPU line
-            reader: HeapBufferReader::new((cpu_count * 80).max(8192)),
+            // A cpuN line with 10-digit counters is ~110 bytes; leave room
+            // for the first non-cpu line that terminates the CPU section.
+            reader: HeapBufferReader::new((cpu_count * 160).max(16384)),
             freq_reader: ZeroCopyReader::new(),
             prev_stats: Vec::with_capacity(cpu_count),
             cpu_count,
@@ -129,8 +130,21 @@ impl CpuCollector {
 
     /// Read CPU stats using pread for zero-copy
     fn read_stats(&mut self) -> io::Result<Vec<CpuStat>> {
-        let content = self.reader.pread_file("/proc/stat")?;
-        Ok(parse_cpu_stats(content))
+        self.read_stats_from("/proc/stat")
+    }
+
+    /// Retry with a larger buffer until the whole `cpuN` section fits.
+    /// Stops at the first non-cpu line so the huge `intr` line is never read.
+    fn read_stats_from(&mut self, path: &str) -> io::Result<Vec<CpuStat>> {
+        const MAX_STAT_BYTES: usize = 4 * 1024 * 1024;
+        loop {
+            let cap = self.reader.capacity();
+            let content = self.reader.pread_file(path)?;
+            if content.len() < cap || stat_cpu_section_complete(content) || cap >= MAX_STAT_BYTES {
+                return Ok(parse_cpu_stats(content));
+            }
+            self.reader.grow();
+        }
     }
 
     /// Read CPU frequency for a given CPU
@@ -214,6 +228,13 @@ fn parse_cpu_stats(content: &[u8]) -> Vec<CpuStat> {
         .collect()
 }
 
+/// True once the first line after the `cpuN` block is present.
+fn stat_cpu_section_complete(content: &[u8]) -> bool {
+    content
+        .split(|&b| b == b'\n')
+        .any(|line| !line.is_empty() && !line.starts_with(b"cpu"))
+}
+
 /// Compute usage percentages from two raw snapshots of the same CPU (pure).
 ///
 /// Topology and frequency are I/O-derived and added by the caller; this
@@ -265,6 +286,54 @@ mod tests {
         assert_eq!(stats[0].guest_nice, 10);
         assert_eq!(stats[1].cpu_id, 1);
         assert_eq!(stats[1].system, 13);
+    }
+
+    #[test]
+    fn cpu_section_completion_needs_a_non_cpu_line() {
+        assert!(!stat_cpu_section_complete(b"cpu  1 1\ncpu0 1 1\n"));
+        assert!(stat_cpu_section_complete(b"cpu  1 1\ncpu0 1 1\nintr 1 2\n"));
+    }
+
+    #[test]
+    fn stat_reader_covers_384_cpus_beyond_the_initial_buffer() {
+        let mut content = Vec::new();
+        content.extend_from_slice(b"cpu  1 1 1 1 1 1 1 1 1 1\n");
+        for id in 0..384 {
+            content.extend_from_slice(
+                format!("cpu{id} 1234567890 0 1234567890 1234567890 0 0 0 0 0 0\n").as_bytes(),
+            );
+        }
+        let cpu_section_len = content.len();
+        // Simulate the wide `intr` line of a many-CPU host without making the
+        // reader pull the whole file into its buffer.
+        content.extend_from_slice(b"intr ");
+        content.extend(std::iter::repeat_n(b'1', 200_000));
+        content.extend_from_slice(b"\nctxt 5\n");
+        let path = format!(
+            "{}/target/cpu-stat-384-test.dat",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        std::fs::write(&path, &content).expect("write synthetic stat");
+
+        let mut c = CpuCollector {
+            reader: HeapBufferReader::new(8192),
+            freq_reader: ZeroCopyReader::new(),
+            prev_stats: Vec::new(),
+            cpu_count: 384,
+            topologies: Vec::new(),
+            usages: Vec::new(),
+        };
+        let stats = c.read_stats_from(&path).expect("read synthetic stat");
+        let capacity = c.reader.capacity();
+        let _ = std::fs::remove_file(&path);
+
+        assert_eq!(stats.len(), 384, "CPU lines were truncated");
+        assert_eq!(stats.last().unwrap().cpu_id, 383);
+        assert!(capacity >= cpu_section_len, "cap={capacity}");
+        assert!(
+            capacity < content.len(),
+            "the full intr line must not be buffered: cap={capacity}"
+        );
     }
 
     #[test]
