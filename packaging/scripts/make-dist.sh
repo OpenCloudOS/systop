@@ -15,7 +15,7 @@ trap 'rm -rf "$WORK" "$WORK.index"' EXIT
 
 # Build a throwaway git tree from the CURRENT worktree so uncommitted
 # packaging files are included without creating a commit. Set SYSTOP_REF
-# (e.g. v1.0.0) to build from a tag instead.
+# (e.g. v1.0.1) to build from a tag instead.
 if [[ -n "${SYSTOP_REF:-}" ]]; then
     TREE=$(git -C "$ROOT" rev-parse "$SYSTOP_REF^{tree}")
     echo "== archiving tag/commit $SYSTOP_REF =="

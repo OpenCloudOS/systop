@@ -21,7 +21,7 @@ modules:
     buildsystem: simple
     sources:
       - type: archive
-        url: https://FIXME-RELEASE-HOST/systop/systop-1.0.0.tar.xz
+        url: https://FIXME-RELEASE-HOST/systop/systop-1.0.1.tar.xz
         sha256: FIXME-SHA256-SOURCE
     build-options:
       append-path: /usr/lib/sdk/rust-stable/bin

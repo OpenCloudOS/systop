@@ -2,7 +2,7 @@
 # The release tarball carries vendored crates, so the build is offline.
 
 pkgname=systop
-version=1.0.0
+version=1.0.1
 revision=1
 archs="x86_64 aarch64"
 build_wrksrc="systop-${version}"

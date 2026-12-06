@@ -64,5 +64,8 @@ install -Dpm 644 share/completions/systop.fish %{buildroot}%{_datadir}/fish/vend
 %license LICENSE THIRD-PARTY-NOTICES
 
 %changelog
+* Sun Dec 06 2026 blingxue <blingxue@tencent.com> - 1.0.1
+- Bump version to 1.0.1.
+
 * Mon Nov 23 2026 blingxue <blingxue@tencent.com> - 1.0.0
 - Portable binary package: no dist tag, no Release increment, no dependencies.

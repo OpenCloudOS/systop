@@ -3,7 +3,7 @@
 # produces a small, mostly-static binary without a cross toolchain.
 
 pkgname=systop
-pkgver=1.0.0
+pkgver=1.0.1
 pkgrel=0
 pkgdesc="Low-overhead continuous profiler in one static binary"
 url="https://github.com/OpenCloudOS/systop"

@@ -1,5 +1,5 @@
 name: systop
-version: '1.0.0'
+version: '1.0.1'
 summary: Low-overhead continuous profiler in one static binary
 description: |
   systop is a single-binary Linux system monitor for virtualization hosts
@@ -26,8 +26,8 @@ parts:
     plugin: dump
     # Snapcraft's `on <arch>` grammar selects the matching static tarball.
     source:
-      - on amd64: https://FIXME-RELEASE-HOST/systop/systop-1.0.0-x86_64-linux-musl.tar.xz
-      - on arm64: https://FIXME-RELEASE-HOST/systop/systop-1.0.0-aarch64-linux-musl.tar.xz
+      - on amd64: https://FIXME-RELEASE-HOST/systop/systop-1.0.1-x86_64-linux-musl.tar.xz
+      - on arm64: https://FIXME-RELEASE-HOST/systop/systop-1.0.1-aarch64-linux-musl.tar.xz
     source-type: tar
     organize:
       bin/systop: usr/bin/systop
@@ -37,7 +37,7 @@ parts:
       - usr/share/man/man1/systop.1
     override-build: |
       craftctl default
-      craftctl set version="1.0.0"
+      craftctl set version="1.0.1"
 
 apps:
   systop:

@@ -3,7 +3,7 @@
 # build is offline; alternatives for old toolchains: systop-bin (binary pkg).
 
 pkgname=systop
-pkgver=1.0.0
+pkgver=1.0.1
 pkgrel=1
 pkgdesc="Low-overhead continuous profiler in one static binary"
 arch=('x86_64' 'aarch64')

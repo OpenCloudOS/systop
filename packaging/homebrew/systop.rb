@@ -3,22 +3,22 @@
 class Systop < Formula
   desc "Low-overhead continuous profiler in one static binary"
   homepage "https://github.com/OpenCloudOS/systop"
-  version "1.0.0"
-  url "https://FIXME-RELEASE-HOST/systop/systop-1.0.0-x86_64-linux-musl.tar.xz"
-  sha256 "1c36619106d311b666b287dfe670c8935bd3ed2a192b257f13f3975fb39f3b5d"
+  version "1.0.1"
+  url "https://FIXME-RELEASE-HOST/systop/systop-1.0.1-x86_64-linux-musl.tar.xz"
+  sha256 "FIXME-SHA256-X86_64"
   license "GPL-3.0-or-later"
   head "https://github.com/OpenCloudOS/systop.git", branch: "master"
 
   depends_on :linux
 
   on_intel do
-    url "https://FIXME-RELEASE-HOST/systop/systop-1.0.0-x86_64-linux-musl.tar.xz"
-    sha256 "1c36619106d311b666b287dfe670c8935bd3ed2a192b257f13f3975fb39f3b5d"
+    url "https://FIXME-RELEASE-HOST/systop/systop-1.0.1-x86_64-linux-musl.tar.xz"
+    sha256 "FIXME-SHA256-X86_64"
   end
 
   on_arm do
-    url "https://FIXME-RELEASE-HOST/systop/systop-1.0.0-aarch64-linux-musl.tar.xz"
-    sha256 "6d48c9e8f6dfe91f9a8f29744194c2b652da5a93a658b62e38739c18a5dc512f"
+    url "https://FIXME-RELEASE-HOST/systop/systop-1.0.1-aarch64-linux-musl.tar.xz"
+    sha256 "FIXME-SHA256-AARCH64"
   end
 
   def install
