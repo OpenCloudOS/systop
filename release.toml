@@ -1,0 +1,50 @@
+# cargo-release config. Cargo.toml is the only place a version is chosen:
+#
+#   cargo release patch            # dry run
+#   cargo release patch --execute  # local commit + tag, no push/publish
+#
+# Recipes are rewritten below; changelogs and the gentoo ebuild name are
+# handled by packaging/scripts/release-hook.sh. Release checksums are reset
+# to FIXME-* and refilled by `make -C packaging checksums` after upload.
+# `make -C packaging validate` fails if any recipe drifts from Cargo.toml.
+
+allow-branch = ["master"]
+consolidate-commits = false
+publish = false
+push = false
+tag-name = "v{{version}}"
+tag-message = "systop v{{version}}"
+pre-release-commit-message = "chore(release): bump version to {{version}}"
+pre-release-hook = ["bash", "packaging/scripts/release-hook.sh"]
+
+pre-release-replacements = [
+  { file = "packaging/arch/PKGBUILD", search = '(?m)^pkgver=.*$', replace = "pkgver={{version}}", exactly = 1 },
+  { file = "packaging/arch/PKGBUILD", search = '''sha256sums=\('[^']*'\)''', replace = "sha256sums=('FIXME-SHA256-SOURCE')", exactly = 1 },
+
+  { file = "packaging/alpine/APKBUILD", search = '(?m)^pkgver=.*$', replace = "pkgver={{version}}", exactly = 1 },
+  { file = "packaging/alpine/APKBUILD", search = '(sha512sums="\n)[^\n]*', replace = '${1}FIXME-SHA512-SOURCE', exactly = 1 },
+
+  { file = "packaging/void/template", search = '(?m)^version=.*$', replace = "version={{version}}", exactly = 1 },
+  { file = "packaging/void/template", search = '(?m)^checksum=.*$', replace = "checksum=FIXME-SHA256-SOURCE", exactly = 1 },
+
+  { file = "packaging/nix/default.nix", search = '(version = ")[^"]*";', replace = '${1}{{version}}";', exactly = 1 },
+
+  { file = "packaging/guix/systop.scm", search = '\(version "[^"]*"\)', replace = '(version "{{version}}")', exactly = 1 },
+  { file = "packaging/guix/systop.scm", search = '\(base32 "[^"]*"\)', replace = '(base32 "FIXME-GUIX-HASH")', exactly = 1 },
+
+  { file = "packaging/slackware/systop.SlackBuild", search = '(VERSION=\$\{VERSION:-)[^}]*', replace = '${1}{{version}}', exactly = 1 },
+
+  { file = "packaging/snap/snapcraft.yaml", search = "(?m)^version: '[^']*'", replace = "version: '{{version}}'", exactly = 1 },
+  { file = "packaging/snap/snapcraft.yaml", search = 'systop-[0-9]+\.[0-9]+\.[0-9]+', replace = "systop-{{version}}", exactly = 2 },
+  { file = "packaging/snap/snapcraft.yaml", search = 'craftctl set version="[^"]*"', replace = 'craftctl set version="{{version}}"', exactly = 1 },
+
+  { file = "packaging/flatpak/com.woa.systop.yml", search = 'systop-[0-9]+\.[0-9]+\.[0-9]+', replace = "systop-{{version}}", exactly = 1 },
+  { file = "packaging/flatpak/com.woa.systop.yml", search = 'sha256: \S+', replace = "sha256: FIXME-SHA256-SOURCE", exactly = 1 },
+
+  { file = "packaging/homebrew/systop.rb", search = '(?m)^(\s*version ")[^"]*"', replace = '${1}{{version}}"', exactly = 1 },
+  { file = "packaging/homebrew/systop.rb", search = 'systop-[0-9]+\.[0-9]+\.[0-9]+', replace = "systop-{{version}}", exactly = 3 },
+  { file = "packaging/homebrew/systop.rb", search = '(x86_64-linux-musl\.tar\.xz"\n\s*sha256 ")[^"]*"', replace = '${1}FIXME-SHA256-X86_64"', exactly = 2 },
+  { file = "packaging/homebrew/systop.rb", search = '(aarch64-linux-musl\.tar\.xz"\n\s*sha256 ")[^"]*"', replace = '${1}FIXME-SHA256-AARCH64"', exactly = 1 },
+
+  { file = "packaging/common/systop.1", search = '\.TH SYSTOP 1 "[^"]*" "systop [^"]*"', replace = '.TH SYSTOP 1 "{{date}}" "systop {{version}}"', exactly = 1 },
+]
