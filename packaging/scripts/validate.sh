@@ -6,6 +6,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
 . "$HERE/common.env"
+mkdir -p "$ROOT/.dist-work"
 FAIL=0
 WARN=0
 
