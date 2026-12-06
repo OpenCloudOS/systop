@@ -72,6 +72,49 @@ else
     bad "cargo package --list"
 fi
 
+echo "=== version consistency (Cargo.toml: $PKG_VERSION) ==="
+V="$PKG_VERSION"
+vhas() {
+    if grep -qF -- "$2" "$HERE/$1"; then ok "$1: $2"; else bad "$1: missing '$2'"; fi
+}
+vhas arch/PKGBUILD             "pkgver=$V"
+vhas alpine/APKBUILD           "pkgver=$V"
+vhas void/template             "version=$V"
+vhas nix/default.nix           "version = \"$V\";"
+vhas guix/systop.scm           "(version \"$V\")"
+vhas slackware/systop.SlackBuild "VERSION=\${VERSION:-$V}"
+vhas snap/snapcraft.yaml       "version: '$V'"
+vhas snap/snapcraft.yaml       "craftctl set version=\"$V\""
+vhas homebrew/systop.rb        "version \"$V\""
+vhas common/systop.1           "\"systop $V\""
+if [[ "$(head -1 "$HERE/debian/changelog")" == "systop ($V-"* ]]; then
+    ok "debian/changelog: top entry $V"
+else
+    bad "debian/changelog: top entry is not $V"
+fi
+for f in "$HERE"/rpm/*.spec; do
+    top=$(awk '/^%changelog/{c=1; next} c && /^\*/{print; exit}' "$f")
+    if [[ "$top" == *" - $V" || "$top" == *" - $V-"* ]]; then
+        ok "${f#$HERE/}: top %changelog entry $V"
+    else
+        bad "${f#$HERE/}: top %changelog entry is not $V"
+    fi
+done
+ebuilds=$(cd "$HERE/gentoo" && ls -- *.ebuild 2>/dev/null | tr '\n' ' ')
+if [[ "$ebuilds" == "systop-$V.ebuild " ]]; then
+    ok "gentoo/systop-$V.ebuild"
+else
+    bad "gentoo: expected only systop-$V.ebuild, found: ${ebuilds% }"
+fi
+# Changelogs keep history; every other X.Y.Z in a recipe must be ours.
+stale=$(grep -rnIoE --exclude={changelog,'*.spec',control,validate.sh} \
+            '\b[0-9]+\.[0-9]+\.[0-9]+\b' "$HERE" | grep -v ":$V\$" || true)
+if [[ -z "$stale" ]]; then
+    ok "no stale X.Y.Z versions in recipes"
+else
+    while IFS= read -r l; do bad "stale version: ${l#$HERE/}"; done <<< "$stale"
+fi
+
 echo "=== license consistency ==="
 if [[ -f "$ROOT/LICENSE" ]] && grep -q 'GNU GENERAL PUBLIC LICENSE' "$ROOT/LICENSE" \
    && grep -q 'Version 3, 29 June 2007' "$ROOT/LICENSE"; then
