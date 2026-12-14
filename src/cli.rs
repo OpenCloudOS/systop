@@ -5,6 +5,7 @@ use std::path::PathBuf;
 #[derive(Parser)]
 #[command(name = "systop")]
 #[command(about = "Low-overhead continuous profiler in one static binary", long_about = None)]
+#[command(version, disable_version_flag = true)]
 pub(crate) struct Cli {
     #[command(subcommand)]
     pub(crate) command: Option<Commands>,
@@ -12,6 +13,10 @@ pub(crate) struct Cli {
     /// Refresh interval in milliseconds (for homepage mode)
     #[arg(short, long, default_value_t = 1000)]
     pub(crate) interval: u64,
+
+    /// Print version
+    #[arg(short = 'v', long = "version", action = clap::ArgAction::Version)]
+    pub(crate) version: Option<bool>,
 }
 
 #[derive(Subcommand)]
