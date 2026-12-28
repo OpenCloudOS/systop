@@ -3,8 +3,8 @@
 class Systop < Formula
   desc "Low-overhead continuous profiler in one static binary"
   homepage "https://github.com/OpenCloudOS/systop"
-  version "1.0.1"
-  url "https://FIXME-RELEASE-HOST/systop/systop-1.0.1-x86_64-linux-musl.tar.xz"
+  version "1.0.2"
+  url "https://FIXME-RELEASE-HOST/systop/systop-1.0.2-x86_64-linux-musl.tar.xz"
   sha256 "FIXME-SHA256-X86_64"
   license "GPL-3.0-or-later"
   head "https://github.com/OpenCloudOS/systop.git", branch: "master"
@@ -12,12 +12,12 @@ class Systop < Formula
   depends_on :linux
 
   on_intel do
-    url "https://FIXME-RELEASE-HOST/systop/systop-1.0.1-x86_64-linux-musl.tar.xz"
+    url "https://FIXME-RELEASE-HOST/systop/systop-1.0.2-x86_64-linux-musl.tar.xz"
     sha256 "FIXME-SHA256-X86_64"
   end
 
   on_arm do
-    url "https://FIXME-RELEASE-HOST/systop/systop-1.0.1-aarch64-linux-musl.tar.xz"
+    url "https://FIXME-RELEASE-HOST/systop/systop-1.0.2-aarch64-linux-musl.tar.xz"
     sha256 "FIXME-SHA256-AARCH64"
   end
 

@@ -92,6 +92,9 @@ if [ -x /usr/bin/systemctl ]; then /usr/bin/systemctl daemon-reload >/dev/null 2
 %license LICENSE THIRD-PARTY-NOTICES
 
 %changelog
+* Mon Dec 28 2026 blingxue <blingxue@tencent.com> - 1.0.2
+- Bump version to 1.0.2.
+
 * Sun Dec 06 2026 blingxue <blingxue@tencent.com> - 1.0.1
 - Bump version to 1.0.1.
 

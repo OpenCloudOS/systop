@@ -14,7 +14,7 @@
 (define-public systop
   (package
     (name "systop")
-    (version "1.0.1")
+    (version "1.0.2")
     (source (origin
               (method url-fetch)
               (uri (string-append

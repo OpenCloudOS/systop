@@ -7,7 +7,7 @@
 
 rustPlatform.buildRustPackage rec {
   pname = "systop";
-  version = "1.0.1";
+  version = "1.0.2";
 
   inherit src;
 
