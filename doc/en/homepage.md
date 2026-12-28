@@ -64,7 +64,7 @@ Press Enter on a process or thread to see:
 - An expandable `/proc/<pid>/fd` list, with TCP addresses for sockets where available. FDs are read on entry or explicit refresh, not fully scanned every tick;
 - Live hotspot functions and callchains using `perf_event_open`. If the target exits, the last samples remain visible and are marked stale.
 
-The profiler binds to the selected PID/TID with `inherit = 0`; it does not automatically cover every child thread. Open individual threads from thread view when needed. Samples include IP, TID, and CALLCHAIN, with a default 999 Hz rate and 128 data pages. If hardware cycles cannot be opened, the profiler falls back to software `cpu-clock`.
+The profiler binds to the selected PID/TID with `inherit = 0`; it does not automatically cover every child thread. Open individual threads from thread view when needed. Samples include IP, TID, and CALLCHAIN, with a default 999 Hz rate and 128 data pages. If hardware `cycles` cannot be opened or probed as actually running, the profiler falls back to software `cpu-clock`. The `event` field reports only the event that was really opened and is active; it no longer claims unrequested `:ppp` precision.
 
 | Key | Action |
 |---|---|

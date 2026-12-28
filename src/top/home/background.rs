@@ -7,7 +7,6 @@
 
 use std::any::Any;
 use std::cell::{Cell, RefCell};
-use std::collections::HashSet;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
@@ -19,8 +18,7 @@ use crate::framework::ModuleAction;
 use crate::framework::background::{BackgroundRunner, Collector, View};
 use crate::top::home::collector::{HomeCollector, HomeSnapshot, ProcessInfo, ProcessSortField};
 use crate::top::home::process::ProcessCollector;
-use crate::top::home::process_detail::ProcessDetailView;
-use crate::top::home::process_profiler::HotspotEntry;
+use crate::top::home::process_detail::{ProcessDetailAction, ProcessDetailController};
 use crate::top::home::view::{format_cpu_list, render_help_overlay, render_home};
 
 /// View mode for the homepage.
@@ -97,7 +95,7 @@ pub struct HomeViewBg {
     filter_mode: bool,
     filter_input: String,
     filter_text: String,
-    detail_view: RefCell<Option<ProcessDetailView>>,
+    detail_view: RefCell<Option<ProcessDetailController>>,
     cpu_filter_mode: bool,
     cpu_filter_input: String,
     cpu_filter: Option<Vec<usize>>,
@@ -157,7 +155,7 @@ impl HomeViewBg {
 
     fn enter_detail(&mut self, snap: &HomeSnapshot) {
         if let Some(p) = self.selected_process(snap) {
-            let detail = ProcessDetailView::new(p.pid, p.tgid, &p.user, &p.command);
+            let detail = ProcessDetailController::new(p.pid, p.tgid, &p.user, &p.command, false);
             self.detail_view.replace(Some(detail));
             self.view_mode = HomeViewMode::ProcessDetail;
         }
@@ -168,163 +166,22 @@ impl HomeViewBg {
         self.view_mode = HomeViewMode::ProcessList;
     }
 
-    fn total_visible_rows(detail: &ProcessDetailView) -> usize {
-        fn count_entry(
-            entry: &HotspotEntry,
-            path: &[usize],
-            expanded: &HashSet<Vec<usize>>,
-        ) -> usize {
-            let mut count = 1;
-            if expanded.contains(&path.to_vec()) {
-                for (ci, child) in entry.children.iter().enumerate() {
-                    let mut child_path = path.to_vec();
-                    child_path.push(ci);
-                    count += count_entry(child, &child_path, expanded);
-                }
-            }
-            count
-        }
-
-        let mut total = 0;
-        for (idx, entry) in detail.hotspots.iter().enumerate() {
-            total += count_entry(entry, &[idx], &detail.expanded_entries);
-        }
-        total
-    }
-
     fn handle_detail_key(&mut self, key: KeyEvent) -> ModuleAction {
-        // Help is the innermost overlay: Esc closes it instead of popping the
-        // detail view. `h` toggles but does not swallow the other keys.
-        {
+        let action = {
             let mut view = self.detail_view.borrow_mut();
-            if let Some(detail) = view.as_mut() {
-                match key.code {
-                    KeyCode::Esc | KeyCode::Backspace if detail.show_help => {
-                        detail.show_help = false;
-                        return ModuleAction::Redraw;
-                    }
-                    KeyCode::Char('h') | KeyCode::Char('H') => {
-                        detail.show_help = !detail.show_help;
-                        return ModuleAction::Redraw;
-                    }
-                    _ => {}
-                }
+            match view.as_mut() {
+                Some(detail) => detail.handle_key(key),
+                None => ProcessDetailAction::None,
             }
-        }
-
-        match key.code {
-            // L3 — common: pop one level back to the process list.
-            KeyCode::Esc | KeyCode::Backspace => {
+        };
+        match action {
+            ProcessDetailAction::Back => {
                 self.exit_detail();
                 ModuleAction::Redraw
             }
-            KeyCode::Char('q') | KeyCode::Char('Q') => ModuleAction::Quit,
-            KeyCode::Up | KeyCode::Char('k') => {
-                if let Some(detail) = self.detail_view.borrow_mut().as_mut() {
-                    if detail.fd_expanded {
-                        if detail.fd_scroll > 0 {
-                            detail.fd_scroll -= 1;
-                        }
-                    } else if detail.hotspot_selected > 0 {
-                        detail.hotspot_selected -= 1;
-                    }
-                }
-                ModuleAction::Redraw
-            }
-            KeyCode::Down | KeyCode::Char('j') => {
-                if let Some(detail) = self.detail_view.borrow_mut().as_mut() {
-                    if detail.fd_expanded {
-                        let max = detail.fd_list.len().saturating_sub(1);
-                        if detail.fd_scroll < max {
-                            detail.fd_scroll += 1;
-                        }
-                    } else {
-                        let max = Self::total_visible_rows(detail).saturating_sub(1);
-                        if detail.hotspot_selected < max {
-                            detail.hotspot_selected += 1;
-                        }
-                    }
-                }
-                ModuleAction::Redraw
-            }
-            KeyCode::PageUp => {
-                if let Some(detail) = self.detail_view.borrow_mut().as_mut() {
-                    if detail.fd_expanded {
-                        detail.fd_scroll = detail.fd_scroll.saturating_sub(20);
-                    } else {
-                        detail.hotspot_selected = detail.hotspot_selected.saturating_sub(20);
-                    }
-                }
-                ModuleAction::Redraw
-            }
-            KeyCode::PageDown => {
-                if let Some(detail) = self.detail_view.borrow_mut().as_mut() {
-                    if detail.fd_expanded {
-                        let max = detail.fd_list.len().saturating_sub(1);
-                        detail.fd_scroll = (detail.fd_scroll + 20).min(max);
-                    } else {
-                        let max = Self::total_visible_rows(detail).saturating_sub(1);
-                        detail.hotspot_selected = (detail.hotspot_selected + 20).min(max);
-                    }
-                }
-                ModuleAction::Redraw
-            }
-            // L3 — common: jump to the top / bottom of the active list.
-            KeyCode::Char('g') => {
-                if let Some(detail) = self.detail_view.borrow_mut().as_mut() {
-                    if detail.fd_expanded {
-                        detail.fd_scroll = 0;
-                    } else {
-                        detail.hotspot_selected = 0;
-                    }
-                }
-                ModuleAction::Redraw
-            }
-            KeyCode::Char('G') => {
-                if let Some(detail) = self.detail_view.borrow_mut().as_mut() {
-                    if detail.fd_expanded {
-                        detail.fd_scroll = detail.fd_list.len().saturating_sub(1);
-                    } else {
-                        detail.hotspot_selected =
-                            Self::total_visible_rows(detail).saturating_sub(1);
-                    }
-                }
-                ModuleAction::Redraw
-            }
-            KeyCode::Char('f') | KeyCode::Char('F') => {
-                if let Some(detail) = self.detail_view.borrow_mut().as_mut() {
-                    detail.fd_expanded = !detail.fd_expanded;
-                    detail.fd_scroll = 0;
-                }
-                ModuleAction::Redraw
-            }
-            // `h`/`l` are NOT tree navigation here: `h` is the help overlay
-            // (L3), so the callchain walks with Enter and the arrows only.
-            KeyCode::Enter | KeyCode::Right => {
-                if let Some(detail) = self.detail_view.borrow_mut().as_mut() {
-                    detail.toggle_expand_selected();
-                }
-                ModuleAction::Redraw
-            }
-            KeyCode::Left => {
-                if let Some(detail) = self.detail_view.borrow_mut().as_mut() {
-                    detail.collapse_selected();
-                }
-                ModuleAction::Redraw
-            }
-            KeyCode::Char('r') | KeyCode::Char('R') => {
-                if let Some(detail) = self.detail_view.borrow_mut().as_mut() {
-                    detail.refresh();
-                }
-                ModuleAction::Redraw
-            }
-            KeyCode::Char('s') | KeyCode::Char('S') => {
-                if let Some(detail) = self.detail_view.borrow_mut().as_mut() {
-                    detail.reset_samples();
-                }
-                ModuleAction::Redraw
-            }
-            _ => ModuleAction::None,
+            ProcessDetailAction::Redraw => ModuleAction::Redraw,
+            ProcessDetailAction::Quit => ModuleAction::Quit,
+            ProcessDetailAction::None => ModuleAction::None,
         }
     }
 }
@@ -375,10 +232,12 @@ impl View for HomeViewBg {
                     // Look up in the full collection, not the display list: a
                     // process that dropped out of the top-N is still running
                     // and must keep reporting live data.
-                    let proc_info = snap.proc_collector.all.iter().find(|p| p.pid == detail.pid);
-                    crate::top::home::process_detail::render_process_detail(
-                        frame, area, detail, proc_info,
-                    );
+                    let proc_info = snap
+                        .proc_collector
+                        .all
+                        .iter()
+                        .find(|p| p.pid == detail.view.pid);
+                    detail.render(frame, area, proc_info, ctx);
                 }
             }
         }

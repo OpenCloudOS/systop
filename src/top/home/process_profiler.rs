@@ -8,10 +8,14 @@ use std::collections::{HashMap, HashSet};
 use std::os::unix::io::RawFd;
 use std::ptr;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 use perf_event_open_sys as sys;
 
-use crate::collector::msr::{PERF_COUNT_HW_CPU_CYCLES, PERF_TYPE_HARDWARE, PerfEventAttr};
+use crate::collector::msr::{
+    PERF_COUNT_HW_CPU_CYCLES, PERF_FORMAT_TOTAL_TIME_ENABLED, PERF_FORMAT_TOTAL_TIME_RUNNING,
+    PERF_TYPE_HARDWARE, PerfEventAttr,
+};
 
 // ============================================================================
 // Constants
@@ -83,10 +87,30 @@ pub struct HotspotEntry {
     pub children: Vec<HotspotEntry>,
 }
 
+/// The perf event that was actually opened and is feeding samples.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PerfEventKind {
+    HardwareCycles,
+    SoftwareCpuClock,
+}
+
+impl PerfEventKind {
+    fn label(self) -> &'static str {
+        match self {
+            PerfEventKind::HardwareCycles => "cycles",
+            PerfEventKind::SoftwareCpuClock => "cpu-clock",
+        }
+    }
+
+    fn is_hardware(self) -> bool {
+        matches!(self, PerfEventKind::HardwareCycles)
+    }
+}
+
 /// Profiler event source description (for perf-top-style header)
 #[derive(Debug, Clone)]
 pub struct ProfilerStatus {
-    /// Event name (e.g. "cycles:ppp", "cpu-clock")
+    /// Name of the event that was actually opened ("cycles" or "cpu-clock")
     pub event_name: String,
     /// Sampling frequency in Hz
     pub sample_freq: u64,
@@ -131,8 +155,66 @@ pub struct ProcessProfiler {
     pub error_msg: String,
     /// Whether the target process has exited
     pub process_exited: bool,
-    /// Whether using hardware PMU (true) or software cpu-clock fallback (false)
-    is_hardware: bool,
+    /// Event backing the ring buffer; `None` until one opens successfully.
+    event_kind: Option<PerfEventKind>,
+}
+
+/// Check that a hardware cycles event can actually run on this machine.
+///
+/// Some kernels accept `perf_event_open(PERF_TYPE_HARDWARE, CPU_CYCLES)` but
+/// never schedule the counter (for example in guests without a usable PMU).
+/// Probe on the calling thread, which is running by definition, and require a
+/// non-zero `time_running`.
+fn hardware_cycles_running(base_attr: &PerfEventAttr) -> bool {
+    let mut attr = *base_attr;
+    attr.type_ = PERF_TYPE_HARDWARE;
+    attr.config = PERF_COUNT_HW_CPU_CYCLES;
+    attr.size = std::mem::size_of::<PerfEventAttr>() as u32;
+    attr.sample_type = 0;
+    attr.sample_period = 0;
+    attr.sample_freq = 0;
+    attr.set_freq(0);
+    attr.set_disabled(1);
+    attr.read_format = PERF_FORMAT_TOTAL_TIME_ENABLED | PERF_FORMAT_TOTAL_TIME_RUNNING;
+
+    let fd = unsafe {
+        sys::perf_event_open(
+            &attr as *const PerfEventAttr as *mut PerfEventAttr,
+            0,
+            -1,
+            -1,
+            0,
+        )
+    };
+    if fd < 0 {
+        return false;
+    }
+    let fd = fd as RawFd;
+
+    let reset_rc = unsafe { sys::ioctls::RESET(fd, 0) };
+    let enable_rc = unsafe { sys::ioctls::ENABLE(fd, 0) };
+    if reset_rc < 0 || enable_rc < 0 {
+        unsafe {
+            sys::ioctls::DISABLE(fd, 0);
+            libc::close(fd);
+        }
+        return false;
+    }
+
+    let deadline = Instant::now() + Duration::from_millis(2);
+    let mut spinner = 0u64;
+    while Instant::now() < deadline {
+        spinner = std::hint::black_box(spinner.wrapping_add(1));
+    }
+
+    let mut values = [0u64; 3];
+    let read_size = std::mem::size_of_val(&values);
+    let read = unsafe { libc::read(fd, values.as_mut_ptr().cast(), read_size) };
+    unsafe {
+        sys::ioctls::DISABLE(fd, 0);
+        libc::close(fd);
+    }
+    read == read_size as isize && values[2] > 0
 }
 
 impl ProcessProfiler {
@@ -155,7 +237,7 @@ impl ProcessProfiler {
             available: false,
             error_msg: String::new(),
             process_exited: false,
-            is_hardware: true,
+            event_kind: None,
         };
 
         // Check if process exists
@@ -222,20 +304,25 @@ impl ProcessProfiler {
             }
         }
 
+        // Hardware cycles is not exposed by every PMU/guest. Validate that it
+        // can actually run on this machine before binding it to the target;
+        // perf_event_open can succeed while the event never becomes active.
+        if hardware_cycles_running(&attr) && self.try_open_event(&attr).is_ok() {
+            self.event_kind = Some(PerfEventKind::HardwareCycles);
+            return Ok(());
+        }
+
+        // Fall back to software cpu-clock.
+        attr.type_ = PERF_TYPE_SOFTWARE;
+        attr.config = PERF_COUNT_SW_CPU_CLOCK;
         match self.try_open_event(&attr) {
             Ok(()) => {
-                self.is_hardware = true;
+                self.event_kind = Some(PerfEventKind::SoftwareCpuClock);
                 Ok(())
             }
-            Err(_) => {
-                // Fall back to software cpu-clock
-                attr.type_ = PERF_TYPE_SOFTWARE;
-                attr.config = PERF_COUNT_SW_CPU_CLOCK;
-                self.try_open_event(&attr)
-                    .map(|()| {
-                        self.is_hardware = false;
-                    })
-                    .map_err(|e| format!("perf_event_open failed: {}", e))
+            Err(e) => {
+                self.cleanup_perf();
+                Err(format!("perf_event_open failed: {}", e))
             }
         }
     }
@@ -450,16 +537,16 @@ impl ProcessProfiler {
 
     /// Get profiler status for perf-top-style header display
     pub fn status(&self) -> ProfilerStatus {
+        let (event_name, is_hardware) = self
+            .event_kind
+            .map(|kind| (kind.label().to_string(), kind.is_hardware()))
+            .unwrap_or_default();
         ProfilerStatus {
-            event_name: if self.is_hardware {
-                "cycles:ppp".to_string()
-            } else {
-                "cpu-clock".to_string()
-            },
+            event_name,
             sample_freq: SAMPLE_FREQ,
             total_samples: self.total_samples,
             last_drain_samples: self.last_drain_samples,
-            is_hardware: self.is_hardware,
+            is_hardware,
         }
     }
 
@@ -1575,5 +1662,22 @@ fn try_cpp_demangle(name: &str) -> Option<String> {
         Some(demangled)
     } else {
         None
+    }
+}
+
+#[cfg(test)]
+mod event_label_tests {
+    use super::*;
+
+    #[test]
+    fn event_labels_match_what_was_actually_requested() {
+        assert_eq!(PerfEventKind::HardwareCycles.label(), "cycles");
+        assert_eq!(PerfEventKind::SoftwareCpuClock.label(), "cpu-clock");
+        assert!(PerfEventKind::HardwareCycles.is_hardware());
+        assert!(!PerfEventKind::SoftwareCpuClock.is_hardware());
+        assert!(
+            !PerfEventKind::HardwareCycles.label().contains("ppp"),
+            "precise IP was never requested, so the label must not claim it"
+        );
     }
 }

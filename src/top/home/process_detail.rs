@@ -4,7 +4,9 @@
 // and CPU hotspot functions when a process is selected from the list.
 
 use std::collections::HashSet;
+use std::time::Instant;
 
+use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
@@ -13,9 +15,12 @@ use ratatui::{
     widgets::{Block, Borders, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState},
 };
 
+use crate::collector::procfs::{ProcStat, read_proc_pid_stat};
+use crate::framework::RenderCtx;
 use crate::framework::keymap;
 use crate::framework::widgets::{format_bytes, usage_color};
 
+use super::process::ProcessInfo;
 use super::process_profiler::{HotspotEntry, ProcessProfiler, ProfilerStatus};
 
 // ============================================================================
@@ -102,6 +107,7 @@ impl ProcessDetailView {
 
         // Create profiler
         let profiler = ProcessProfiler::new(pid);
+        let profiler_status = profiler.status();
 
         Self {
             pid,
@@ -119,13 +125,7 @@ impl ProcessDetailView {
             profiler,
             hotspots: Vec::new(),
             fd_scroll: 0,
-            profiler_status: ProfilerStatus {
-                event_name: String::new(),
-                sample_freq: 0,
-                total_samples: 0.0,
-                last_drain_samples: 0,
-                is_hardware: false,
-            },
+            profiler_status,
             expanded_entries: HashSet::new(),
             hotspot_selected: 0,
             process_exited: false,
@@ -433,6 +433,311 @@ impl ProcessDetailView {
 }
 
 // ============================================================================
+// Shared detail controller (homepage and CPU drill-down)
+// ============================================================================
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProcessDetailAction {
+    Back,
+    Redraw,
+    None,
+    Quit,
+}
+
+fn visible_hotspot_rows(detail: &ProcessDetailView) -> usize {
+    fn count_entry(entry: &HotspotEntry, path: &[usize], expanded: &HashSet<Vec<usize>>) -> usize {
+        let mut count = 1;
+        if expanded.contains(&path.to_vec()) {
+            for (ci, child) in entry.children.iter().enumerate() {
+                let mut child_path = path.to_vec();
+                child_path.push(ci);
+                count += count_entry(child, &child_path, expanded);
+            }
+        }
+        count
+    }
+
+    let mut total = 0;
+    for (idx, entry) in detail.hotspots.iter().enumerate() {
+        total += count_entry(entry, &[idx], &detail.expanded_entries);
+    }
+    total
+}
+
+/// Shared key handling for the process detail page. The caller owns what
+/// `Back` and `Quit` mean for its page stack.
+pub fn handle_process_detail_key(
+    detail: &mut ProcessDetailView,
+    key: KeyEvent,
+) -> ProcessDetailAction {
+    // Help is the innermost overlay: Esc closes it instead of leaving the page.
+    match key.code {
+        KeyCode::Esc | KeyCode::Backspace if detail.show_help => {
+            detail.show_help = false;
+            return ProcessDetailAction::Redraw;
+        }
+        KeyCode::Char('h') | KeyCode::Char('H') => {
+            detail.show_help = !detail.show_help;
+            return ProcessDetailAction::Redraw;
+        }
+        _ => {}
+    }
+
+    match key.code {
+        KeyCode::Esc | KeyCode::Backspace => ProcessDetailAction::Back,
+        KeyCode::Char('q') | KeyCode::Char('Q') => ProcessDetailAction::Quit,
+        KeyCode::Up | KeyCode::Char('k') => {
+            if detail.fd_expanded {
+                detail.fd_scroll = detail.fd_scroll.saturating_sub(1);
+            } else {
+                detail.hotspot_selected = detail.hotspot_selected.saturating_sub(1);
+            }
+            ProcessDetailAction::Redraw
+        }
+        KeyCode::Down | KeyCode::Char('j') => {
+            if detail.fd_expanded {
+                let max = detail.fd_list.len().saturating_sub(1);
+                detail.fd_scroll = (detail.fd_scroll + 1).min(max);
+            } else {
+                let max = visible_hotspot_rows(detail).saturating_sub(1);
+                detail.hotspot_selected = (detail.hotspot_selected + 1).min(max);
+            }
+            ProcessDetailAction::Redraw
+        }
+        KeyCode::PageUp => {
+            if detail.fd_expanded {
+                detail.fd_scroll = detail.fd_scroll.saturating_sub(20);
+            } else {
+                detail.hotspot_selected = detail.hotspot_selected.saturating_sub(20);
+            }
+            ProcessDetailAction::Redraw
+        }
+        KeyCode::PageDown => {
+            if detail.fd_expanded {
+                let max = detail.fd_list.len().saturating_sub(1);
+                detail.fd_scroll = (detail.fd_scroll + 20).min(max);
+            } else {
+                let max = visible_hotspot_rows(detail).saturating_sub(1);
+                detail.hotspot_selected = (detail.hotspot_selected + 20).min(max);
+            }
+            ProcessDetailAction::Redraw
+        }
+        KeyCode::Char('g') => {
+            if detail.fd_expanded {
+                detail.fd_scroll = 0;
+            } else {
+                detail.hotspot_selected = 0;
+            }
+            ProcessDetailAction::Redraw
+        }
+        KeyCode::Char('G') => {
+            if detail.fd_expanded {
+                detail.fd_scroll = detail.fd_list.len().saturating_sub(1);
+            } else {
+                detail.hotspot_selected = visible_hotspot_rows(detail).saturating_sub(1);
+            }
+            ProcessDetailAction::Redraw
+        }
+        KeyCode::Char('f') | KeyCode::Char('F') => {
+            detail.fd_expanded = !detail.fd_expanded;
+            detail.fd_scroll = 0;
+            ProcessDetailAction::Redraw
+        }
+        KeyCode::Enter | KeyCode::Right => {
+            detail.toggle_expand_selected();
+            ProcessDetailAction::Redraw
+        }
+        KeyCode::Left => {
+            detail.collapse_selected();
+            ProcessDetailAction::Redraw
+        }
+        KeyCode::Char('r') | KeyCode::Char('R') => {
+            detail.refresh();
+            ProcessDetailAction::Redraw
+        }
+        KeyCode::Char('s') | KeyCode::Char('S') => {
+            detail.reset_samples();
+            ProcessDetailAction::Redraw
+        }
+        _ => ProcessDetailAction::None,
+    }
+}
+
+struct SampleState {
+    at: Instant,
+    starttime: u64,
+    utime: u64,
+    stime: u64,
+    guest_time: u64,
+    io_read: u64,
+    io_write: u64,
+}
+
+struct SingleProcessSampler {
+    pid: u32,
+    tick_hz: f64,
+    page_size_kb: u64,
+    total_mem_kb: u64,
+    previous: Option<SampleState>,
+}
+
+impl SingleProcessSampler {
+    fn new(pid: u32) -> Self {
+        let clock = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
+        let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
+        let total_mem_kb = std::fs::read_to_string("/proc/meminfo")
+            .ok()
+            .and_then(|s| {
+                s.lines().find_map(|line| {
+                    let rest = line.strip_prefix("MemTotal:")?;
+                    rest.split_whitespace().next()?.parse::<u64>().ok()
+                })
+            })
+            .unwrap_or(0);
+        Self {
+            pid,
+            tick_hz: if clock > 0 { clock as f64 } else { 100.0 },
+            page_size_kb: if page > 0 { page as u64 / 1024 } else { 4 },
+            total_mem_kb,
+            previous: None,
+        }
+    }
+
+    fn sample(&mut self, view: &ProcessDetailView) -> Option<ProcessInfo> {
+        let stat: ProcStat = read_proc_pid_stat(self.pid)?;
+        let (io_read, io_write) = read_proc_io(self.pid);
+        let now = Instant::now();
+
+        let (cpu_pct, cpu_user_pct, cpu_sys_pct, cpu_guest_pct, io_r, io_w) = match &self.previous {
+            Some(prev) if prev.starttime == stat.starttime => {
+                let elapsed = now.duration_since(prev.at).as_secs_f64();
+                if elapsed > 0.0
+                    && stat.utime >= prev.utime
+                    && stat.stime >= prev.stime
+                    && stat.guest_time >= prev.guest_time
+                {
+                    let utime = stat.utime - prev.utime;
+                    let stime = stat.stime - prev.stime;
+                    let guest = (stat.guest_time - prev.guest_time).min(utime);
+                    let scale = 100.0 / (elapsed * self.tick_hz);
+                    (
+                        (utime + stime) as f64 * scale,
+                        utime.saturating_sub(guest) as f64 * scale,
+                        stime as f64 * scale,
+                        guest as f64 * scale,
+                        (io_read.saturating_sub(prev.io_read) as f64 / elapsed) as u64,
+                        (io_write.saturating_sub(prev.io_write) as f64 / elapsed) as u64,
+                    )
+                } else {
+                    (0.0, 0.0, 0.0, 0.0, 0, 0)
+                }
+            }
+            _ => (0.0, 0.0, 0.0, 0.0, 0, 0),
+        };
+
+        self.previous = Some(SampleState {
+            at: now,
+            starttime: stat.starttime,
+            utime: stat.utime,
+            stime: stat.stime,
+            guest_time: stat.guest_time,
+            io_read,
+            io_write,
+        });
+
+        let rss_kb = stat.rss.saturating_mul(self.page_size_kb);
+        let virt_kb = stat.vsize / 1024;
+        let mem_pct = if self.total_mem_kb > 0 {
+            rss_kb as f64 * 100.0 / self.total_mem_kb as f64
+        } else {
+            0.0
+        };
+        Some(ProcessInfo {
+            pid: self.pid,
+            tgid: self.pid,
+            user: view.user.clone(),
+            cpu_pct,
+            cpu_user_pct,
+            cpu_sys_pct,
+            cpu_guest_pct,
+            mem_pct,
+            rss_kb,
+            virt_kb,
+            state: stat.state,
+            nice: stat.nice,
+            command: view.command.clone(),
+            io_read_bytes: io_r,
+            io_write_bytes: io_w,
+            threads: stat.num_threads,
+            processor: stat.processor,
+        })
+    }
+}
+
+fn read_proc_io(pid: u32) -> (u64, u64) {
+    let Ok(content) = std::fs::read_to_string(format!("/proc/{pid}/io")) else {
+        return (0, 0);
+    };
+    let mut read = 0;
+    let mut write = 0;
+    for line in content.lines() {
+        if let Some(value) = line.strip_prefix("read_bytes:") {
+            read = value.trim().parse().unwrap_or(0);
+        } else if let Some(value) = line.strip_prefix("write_bytes:") {
+            write = value.trim().parse().unwrap_or(0);
+        }
+    }
+    (read, write)
+}
+
+/// Owns one process detail page, including optional live process summary
+/// sampling when there is no surrounding process-list snapshot.
+pub struct ProcessDetailController {
+    pub view: ProcessDetailView,
+    sampler: Option<SingleProcessSampler>,
+    owned_info: Option<ProcessInfo>,
+}
+
+impl ProcessDetailController {
+    pub fn new(pid: u32, tgid: u32, user: &str, command: &str, sample_own_info: bool) -> Self {
+        Self {
+            view: ProcessDetailView::new(pid, tgid, user, command),
+            sampler: sample_own_info.then(|| SingleProcessSampler::new(pid)),
+            owned_info: None,
+        }
+    }
+
+    pub fn handle_key(&mut self, key: KeyEvent) -> ProcessDetailAction {
+        handle_process_detail_key(&mut self.view, key)
+    }
+
+    pub fn tick(&mut self) {
+        self.view.tick();
+        if self.sampler.is_none() {
+            return;
+        }
+        if let Some(sampler) = self.sampler.as_mut()
+            && let Some(info) = sampler.sample(&self.view)
+        {
+            self.owned_info = Some(info);
+        } else if !std::path::Path::new(&format!("/proc/{}", self.view.pid)).exists() {
+            self.view.process_exited = true;
+        }
+    }
+
+    pub fn render(
+        &self,
+        frame: &mut Frame,
+        area: Rect,
+        external_info: Option<&ProcessInfo>,
+        ctx: RenderCtx,
+    ) {
+        let info = external_info.or(self.owned_info.as_ref());
+        render_process_detail(frame, area, &self.view, info, ctx);
+    }
+}
+
+// ============================================================================
 // Rendering
 // ============================================================================
 
@@ -442,6 +747,7 @@ pub fn render_process_detail(
     area: Rect,
     detail: &ProcessDetailView,
     proc_info: Option<&super::collector::ProcessInfo>,
+    ctx: RenderCtx,
 ) {
     // Outer border with title
     let title = if detail.is_thread {
@@ -460,22 +766,25 @@ pub fn render_process_detail(
     let inner = outer_block.inner(area);
     frame.render_widget(outer_block, area);
 
-    if inner.height < 5 || inner.width < 40 {
+    let min_height = if detail.fd_expanded { 18 } else { 14 };
+    if inner.height < min_height || inner.width < 50 {
         frame.render_widget(Paragraph::new("Terminal too small"), inner);
         return;
     }
 
-    // Layout: info area + fd area (if expanded) + hotspot area + help bar
-    let info_height: u16 = 8; // Fixed height for process info
-    let help_height: u16 = 1;
+    // Layout: info area + open-files panel + hotspot panel + optional help bar.
+    // The footer belongs to either this view or the outer shell, never both.
+    let info_height: u16 = 7;
+    let help_height: u16 = u16::from(ctx.paint_footer);
 
     let fd_height: u16 = if detail.fd_expanded {
-        // Expanded: give up to 1/3 of height for fd list (scrollable)
-        (inner.height / 3)
-            .max(5)
-            .min(inner.height.saturating_sub(info_height + help_height + 5))
+        // Expanded: up to 1/3 of the page, while keeping room for the
+        // hotspot panel (borders included in each panel's height).
+        let desired = (inner.height / 3).max(6);
+        let max_for_fd = inner.height.saturating_sub(info_height + help_height + 4);
+        desired.min(max_for_fd)
     } else {
-        1 // Collapsed: single summary line
+        2 // Bordered title bar; content appears when expanded
     };
 
     let hotspot_height = inner
@@ -501,7 +810,9 @@ pub fn render_process_detail(
 
     render_fd_area(frame, chunks[1], detail);
     render_hotspot_area(frame, chunks[2], detail);
-    render_detail_help_bar(frame, chunks[3]);
+    if ctx.paint_footer {
+        render_detail_help_bar(frame, chunks[3]);
+    }
 
     if detail.show_help {
         render_detail_help_overlay(frame, area);
@@ -514,7 +825,6 @@ fn render_process_info(
     detail: &ProcessDetailView,
     proc_info: Option<&super::collector::ProcessInfo>,
 ) {
-    let sep = Style::default().fg(Color::DarkGray);
     let label = Style::default().fg(Color::DarkGray);
     let val_w = Style::default().fg(Color::White);
     let val_c = Style::default().fg(Color::Cyan);
@@ -677,10 +987,6 @@ fn render_process_info(
         ),
     ]));
 
-    // Separator line
-    let sep_str = "─".repeat(area.width as usize);
-    lines.push(Line::from(Span::styled(sep_str, sep)));
-
     frame.render_widget(Paragraph::new(lines), area);
 }
 
@@ -725,52 +1031,89 @@ fn render_process_info_exited(
     frame.render_widget(Paragraph::new(lines), area);
 }
 
+fn panel_title_style() -> Style {
+    Style::default()
+        .fg(Color::Cyan)
+        .add_modifier(Modifier::BOLD)
+}
+
+fn table_header_style() -> Style {
+    Style::default()
+        .fg(Color::Black)
+        .bg(Color::Gray)
+        .add_modifier(Modifier::BOLD)
+}
+
+fn truncate_chars(s: &str, max_chars: usize) -> String {
+    if max_chars == 0 {
+        return String::new();
+    }
+    if s.chars().count() <= max_chars {
+        return s.to_string();
+    }
+    if max_chars <= 3 {
+        return s.chars().take(max_chars).collect();
+    }
+    let mut out: String = s.chars().take(max_chars - 3).collect();
+    out.push_str("...");
+    out
+}
+
 fn render_fd_area(frame: &mut Frame, area: Rect, detail: &ProcessDetailView) {
-    if area.height == 0 {
+    if area.height < 2 {
         return;
     }
+
+    let title = if detail.fd_expanded {
+        format!(" Open Files · {} fds · f: collapse ", detail.fd_total)
+    } else {
+        format!(" Open Files · {} fds · f: expand ", detail.fd_total)
+    };
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .title(Line::from(Span::styled(title, panel_title_style())));
 
     if !detail.fd_expanded {
-        // Collapsed: show summary line
-        let summary = format!(
-            "  ├─ Open Files ({} fds) [press f to expand]",
-            detail.fd_total
-        );
-        let line = Line::from(Span::styled(summary, Style::default().fg(Color::DarkGray)));
-        frame.render_widget(Paragraph::new(vec![line]), area);
+        // Bordered title bar; the list opens with `f`.
+        frame.render_widget(block, area);
         return;
     }
 
-    // Expanded: header + column header + scrollable fd entries
-    let mut lines: Vec<Line<'static>> = Vec::with_capacity(area.height as usize);
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    if inner.height == 0 || inner.width == 0 {
+        return;
+    }
 
-    // Header
-    let header_line = format!(
-        "  ├─ Open Files (fd count: {}) {}",
-        detail.fd_total,
-        "─".repeat(area.width.saturating_sub(30) as usize)
-    );
+    let total = detail.fd_list.len();
+    let note_needed = detail.fd_total > total;
+    let rows_for_entries = (inner.height as usize)
+        .saturating_sub(1) // table header bar
+        .saturating_sub(usize::from(note_needed));
+    let max_entries = rows_for_entries.min(total);
+    let start = if max_entries == 0 {
+        0
+    } else {
+        detail.fd_scroll.min(total.saturating_sub(max_entries))
+    };
+    let show_scrollbar = total > max_entries;
+    let content_w = inner.width.saturating_sub(u16::from(show_scrollbar));
+    let header_path_w = inner.width.saturating_sub(17) as usize;
+    let path_w = content_w.saturating_sub(17) as usize;
+
+    let mut lines: Vec<Line<'static>> = Vec::with_capacity(inner.height as usize);
     lines.push(Line::from(Span::styled(
-        header_line,
-        Style::default().fg(Color::DarkGray),
+        format!(
+            "  {:>5}  {:<6}  {:<path_w$}",
+            "FD",
+            "TYPE",
+            "PATH",
+            path_w = header_path_w
+        ),
+        table_header_style(),
     )));
 
-    // Column header
-    lines.push(Line::from(vec![Span::styled(
-        format!("  {:>5}  {:<6}  {}", "FD", "TYPE", "PATH"),
-        Style::default()
-            .fg(Color::Black)
-            .bg(Color::Gray)
-            .add_modifier(Modifier::BOLD),
-    )]));
-
-    // Scrollable FD entries
-    let max_rows = (area.height as usize).saturating_sub(2);
-    let total = detail.fd_list.len();
-    let start = detail.fd_scroll.min(total.saturating_sub(1));
-
-    for i in start..total.min(start + max_rows) {
-        let fd = &detail.fd_list[i];
+    for fd in detail.fd_list.iter().skip(start).take(max_entries) {
         let type_color = match fd.fd_type.as_str() {
             "sock" => Color::Cyan,
             "fifo" => Color::Yellow,
@@ -778,16 +1121,10 @@ fn render_fd_area(frame: &mut Frame, area: Rect, detail: &ProcessDetailView) {
             "anon" => Color::DarkGray,
             _ => Color::White,
         };
-
-        let path_w = area.width.saturating_sub(18) as usize;
-        let path_display = if fd.path.len() > path_w {
-            format!("{}...", &fd.path[..path_w.saturating_sub(3)])
-        } else {
-            fd.path.clone()
-        };
+        let path_display = truncate_chars(&fd.path, path_w);
 
         lines.push(Line::from(vec![
-            Span::styled(format!("  {:>5}", fd.fd), Style::default().fg(Color::White)),
+            Span::styled(format!("  {:>5}", fd.fd), Style::default().fg(Color::Cyan)),
             Span::styled("  ", Style::default()),
             Span::styled(
                 format!("{:<6}", fd.fd_type),
@@ -798,32 +1135,24 @@ fn render_fd_area(frame: &mut Frame, area: Rect, detail: &ProcessDetailView) {
         ]));
     }
 
-    if detail.fd_total > detail.fd_list.len() {
+    if note_needed && lines.len() < inner.height as usize {
         lines.push(Line::from(Span::styled(
-            format!(
-                "  ... and {} more (max 256 shown)",
-                detail.fd_total - detail.fd_list.len()
-            ),
+            format!("  ... and {} more (max 256 shown)", detail.fd_total - total),
             Style::default().fg(Color::DarkGray),
         )));
     }
 
-    // Pad remaining rows
-    while lines.len() < area.height as usize {
-        lines.push(Line::from(""));
-    }
+    frame.render_widget(Paragraph::new(lines), inner);
 
-    frame.render_widget(Paragraph::new(lines), area);
-
-    // Scrollbar for fd list
-    if total > max_rows {
+    if show_scrollbar && inner.height > 1 {
         let scroll_area = Rect {
-            y: area.y + 2, // Skip header + column header
-            height: area.height.saturating_sub(2),
-            ..area
+            x: inner.x + inner.width - 1,
+            y: inner.y + 1,
+            width: 1,
+            height: inner.height - 1,
         };
         let mut scrollbar_state =
-            ScrollbarState::new(total.saturating_sub(max_rows)).position(start);
+            ScrollbarState::new(total.saturating_sub(max_entries)).position(start);
         let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
             .begin_symbol(Some("↑"))
             .end_symbol(Some("↓"));
@@ -835,6 +1164,19 @@ fn render_hotspot_area(frame: &mut Frame, area: Rect, detail: &ProcessDetailView
     if area.height < 3 {
         return;
     }
+
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .title(Line::from(Span::styled(
+            " CPU Hotspots ",
+            panel_title_style(),
+        )));
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    if inner.height == 0 || inner.width == 0 {
+        return;
+    }
+    let area = inner;
 
     let mut lines: Vec<Line<'static>> = Vec::with_capacity(area.height as usize);
     let status = &detail.profiler_status;
@@ -933,31 +1275,35 @@ fn render_hotspot_area(frame: &mut Frame, area: Rect, detail: &ProcessDetailView
         return;
     }
 
-    // Column header — dynamically fill width
+    // Column header — dynamically fill width (leave one column for the
+    // scrollbar when the list needs one).
     // Layout: "  XXXX.XX%  <symbol>  <module>"
     // overhead = 10 chars, gaps = 4 chars, so remaining = width - 14
-    let remaining = area.width.saturating_sub(14) as usize;
+    let max_rows = (area.height as usize).saturating_sub(2); // header + column header
+    let total_visible = visible_hotspot_rows(detail);
+    let show_scrollbar = total_visible > max_rows;
+    let content_w = area.width.saturating_sub(u16::from(show_scrollbar));
+    let remaining = content_w.saturating_sub(14) as usize;
     // Give module 25% of remaining space (min 15), symbol gets the rest
     let mod_w = (remaining / 4).max(15).min(remaining.saturating_sub(20));
     let sym_w = remaining.saturating_sub(mod_w);
+    let header_max_w = area.width.saturating_sub(14) as usize;
+    let header_mod_w = (header_max_w / 4)
+        .max(15)
+        .min(header_max_w.saturating_sub(20));
+    let header_sym_w = header_max_w.saturating_sub(header_mod_w);
     let col_header = format!(
         "  {:>8}  {:<sym_w$}  {:<mod_w$}",
         "Overhead",
         "Symbol",
         "Module",
-        sym_w = sym_w,
-        mod_w = mod_w,
+        sym_w = header_sym_w,
+        mod_w = header_mod_w,
     );
-    let header_style = Style::default()
-        .fg(Color::Black)
-        .bg(Color::Gray)
-        .add_modifier(Modifier::BOLD);
-    lines.push(Line::from(Span::styled(col_header, header_style)));
+    lines.push(Line::from(Span::styled(col_header, table_header_style())));
 
     // Build visible rows list (flattened with tree structure)
     let visible_rows = build_visible_rows(detail, sym_w, mod_w);
-    let max_rows = (area.height as usize).saturating_sub(2); // header + column header
-    let total_visible = visible_rows.len();
 
     // Auto-scroll to keep the selected entry visible.
     // Find the row index of the selected hotspot entry in the flattened list.
@@ -984,11 +1330,12 @@ fn render_hotspot_area(frame: &mut Frame, area: Rect, detail: &ProcessDetailView
     frame.render_widget(Paragraph::new(lines), area);
 
     // Scrollbar
-    if total_visible > max_rows {
+    if show_scrollbar {
         let scroll_area = Rect {
+            x: area.x + area.width - 1,
             y: area.y + 2,
+            width: 1,
             height: area.height.saturating_sub(2),
-            ..area
         };
         let mut scrollbar_state =
             ScrollbarState::new(total_visible.saturating_sub(max_rows)).position(start);
@@ -1303,5 +1650,171 @@ mod tests {
             needed <= 32,
             "overlay needs a {needed}-row terminal ({body} body lines)"
         );
+    }
+}
+
+#[cfg(test)]
+mod shared_controller_tests {
+    use super::*;
+    use crossterm::event::{KeyCode, KeyModifiers};
+
+    fn key(code: KeyCode) -> KeyEvent {
+        KeyEvent::new(code, KeyModifiers::NONE)
+    }
+
+    fn controller() -> ProcessDetailController {
+        let pid = std::process::id();
+        ProcessDetailController::new(pid, pid, "tester", "worker", false)
+    }
+
+    #[test]
+    fn help_is_innermost_then_escape_goes_back() {
+        let mut detail = controller();
+        assert_eq!(
+            detail.handle_key(key(KeyCode::Char('h'))),
+            ProcessDetailAction::Redraw
+        );
+        assert!(detail.view.show_help);
+        assert_eq!(
+            detail.handle_key(key(KeyCode::Esc)),
+            ProcessDetailAction::Redraw
+        );
+        assert!(!detail.view.show_help);
+        assert_eq!(
+            detail.handle_key(key(KeyCode::Esc)),
+            ProcessDetailAction::Back
+        );
+    }
+
+    #[test]
+    fn f_toggles_the_fd_list_and_q_quits() {
+        let mut detail = controller();
+        detail.handle_key(key(KeyCode::Char('f')));
+        assert!(detail.view.fd_expanded);
+        assert_eq!(
+            detail.handle_key(key(KeyCode::Char('q'))),
+            ProcessDetailAction::Quit
+        );
+    }
+}
+
+#[cfg(test)]
+mod open_files_ui_tests {
+    use super::*;
+    use ratatui::{Terminal, backend::TestBackend};
+
+    fn detail_for_ui() -> ProcessDetailView {
+        let pid = std::process::id();
+        let mut detail = ProcessDetailView::new(pid, pid, "tester", "demo");
+        detail.hotspots.clear();
+        detail
+    }
+
+    fn render_text(detail: &ProcessDetailView, w: u16, h: u16) -> String {
+        render_text_ctx(detail, w, h, RenderCtx::VIEW_OWNS_FOOTER)
+    }
+
+    fn render_text_ctx(detail: &ProcessDetailView, w: u16, h: u16, ctx: RenderCtx) -> String {
+        let area = Rect::new(0, 0, w, h);
+        let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
+        terminal
+            .draw(|frame| render_process_detail(frame, area, detail, None, ctx))
+            .unwrap();
+        let buf = terminal.backend().buffer();
+        (0..h)
+            .map(|y| (0..w).map(|x| buf[(x, y)].symbol()).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn fd(fd: u32, fd_type: &str, path: &str) -> FdEntry {
+        FdEntry {
+            fd,
+            fd_type: fd_type.to_string(),
+            path: path.to_string(),
+        }
+    }
+
+    #[test]
+    fn collapsed_open_files_is_a_titled_panel_matching_hotspots() {
+        let mut detail = detail_for_ui();
+        detail.fd_expanded = false;
+        detail.fd_list = vec![fd(0, "chr", "/dev/null")];
+        detail.fd_total = 3;
+
+        let text = render_text(&detail, 120, 36);
+        assert!(text.contains("Open Files · 3 fds · f: expand"), "{text}");
+        assert!(text.contains("CPU Hotspots"), "{text}");
+        assert!(!text.contains("├─ Open Files"), "{text}");
+        assert!(!text.contains("/dev/null"), "{text}");
+    }
+
+    #[test]
+    fn expanded_open_files_has_table_header_entries_and_overflow_note() {
+        let mut detail = detail_for_ui();
+        detail.fd_expanded = true;
+        detail.fd_list = vec![
+            fd(0, "chr", "/dev/null"),
+            fd(8, "sock", "socket:[12345] (TCP 127.0.0.1:8080)"),
+            fd(9, "reg", "/tmp/很长的中文文件路径-that-is-truncated-safely"),
+        ];
+        detail.fd_total = 300;
+
+        let text = render_text(&detail, 120, 40);
+        assert!(
+            text.contains("Open Files · 300 fds · f: collapse"),
+            "{text}"
+        );
+        assert!(text.contains("FD"), "{text}");
+        assert!(text.contains("TYPE"), "{text}");
+        assert!(text.contains("PATH"), "{text}");
+        assert!(text.contains("/dev/null"), "{text}");
+        assert!(text.contains("socket:[12345]"), "{text}");
+        assert!(text.contains("and 297 more (max 256 shown)"), "{text}");
+        assert!(text.contains("CPU Hotspots"), "{text}");
+    }
+
+    #[test]
+    fn fd_scroll_is_clamped_to_the_last_page() {
+        let mut detail = detail_for_ui();
+        detail.fd_expanded = true;
+        detail.fd_list = (0..20)
+            .map(|i| fd(i, "reg", &format!("/tmp/fd-{i}")))
+            .collect();
+        detail.fd_total = 20;
+        detail.fd_scroll = usize::MAX;
+
+        let text = render_text(&detail, 110, 32);
+        assert!(text.contains("/tmp/fd-19"), "{text}");
+        assert!(!text.contains("/tmp/fd-0"), "{text}");
+    }
+
+    #[test]
+    fn footer_is_painted_by_exactly_one_owner() {
+        let detail = detail_for_ui();
+
+        let view_owned = render_text_ctx(&detail, 120, 34, RenderCtx::VIEW_OWNS_FOOTER);
+        assert_eq!(
+            view_owned.matches("h:Help").count(),
+            1,
+            "view-owned render must paint one footer: {view_owned}"
+        );
+
+        let host_owned = render_text_ctx(&detail, 120, 34, RenderCtx::HOST_OWNS_FOOTER);
+        assert_eq!(
+            host_owned.matches("h:Help").count(),
+            0,
+            "host-owned render must not paint a footer inside the page: {host_owned}"
+        );
+        assert!(host_owned.contains("Open Files"), "{host_owned}");
+        assert!(host_owned.contains("CPU Hotspots"), "{host_owned}");
+    }
+
+    #[test]
+    fn truncate_chars_is_utf8_safe() {
+        assert_eq!(truncate_chars("abc", 5), "abc");
+        assert_eq!(truncate_chars("abcdef", 5), "ab...");
+        assert_eq!(truncate_chars("中文路径很长", 5), "中文...");
+        assert_eq!(truncate_chars("abcdef", 0), "");
     }
 }

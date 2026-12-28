@@ -64,7 +64,7 @@ CPU%          = Δ(utime + stime) / per_cpu_delta × 100
 - 可展开的 `/proc/<pid>/fd` 列表，socket 可补充 TCP 地址；fd 列表在进入或手动刷新时读取，不随每 tick 全量扫描；
 - 基于 `perf_event_open` 的实时热点函数和调用栈，目标进程退出后保留最后数据并标记为过期。
 
-当前 profiler 绑定目标 PID/TID，`inherit = 0`，不自动覆盖所有子线程；要分析不同线程可从线程视图分别进入。采样类型包含 IP、TID 和 CALLCHAIN，默认 999 Hz，perf ring 为 128 个数据页。硬件 cycles 打不开时回退软件 `cpu-clock`。
+当前 profiler 绑定目标 PID/TID，`inherit = 0`，不自动覆盖所有子线程；要分析不同线程可从线程视图分别进入。采样类型包含 IP、TID 和 CALLCHAIN，默认 999 Hz，perf ring 为 128 个数据页。硬件 `cycles` 打不开或探测到无法实际运行时回退软件 `cpu-clock`；界面的 `event` 只显示实际打开并生效的事件，不会声称未请求的 `:ppp` 精度。
 
 | 按键 | 功能 |
 |---|---|
