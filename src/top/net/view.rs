@@ -310,77 +310,24 @@ impl NetView {
     // Overview mode
     // ========================================================================
 
+    fn selected_interface_style() -> Style {
+        Style::default()
+            .bg(Color::Blue)
+            .fg(Color::White)
+            .add_modifier(Modifier::BOLD)
+    }
+
     fn render_overview(&self, frame: &mut Frame, area: Rect, snap: &NetSnapshot) {
         let chunks = Layout::default()
             .direction(Direction::Vertical)
             .constraints([
                 Constraint::Length(UseBand::HEIGHT), // USE band
-                Constraint::Length(1),               // Softnet strip
                 Constraint::Min(5),                  // Interface table
             ])
             .split(area);
 
         render_use_band(frame, chunks[0], &use_band(snap));
-        self.render_softnet_strip(frame, chunks[1], &snap.softnet);
-        self.render_interface_table(frame, chunks[2], snap);
-    }
-
-    /// The USE band drops cells from the tail on narrow terminals, so the
-    /// receive-path summary gets its own row instead of being appended there.
-    fn render_softnet_strip(&self, frame: &mut Frame, area: Rect, sn: &SoftnetStats) {
-        let dim = Style::default().fg(Color::DarkGray);
-        if !sn.available {
-            frame.render_widget(
-                Paragraph::new(" softnet: /proc/net/softnet_stat unavailable").style(dim),
-                area,
-            );
-            return;
-        }
-        let t = &sn.total;
-        let warn = |v: f64| {
-            if v > 0.0 {
-                Style::default().fg(Color::Red).add_modifier(Modifier::BOLD)
-            } else {
-                Style::default().fg(Color::White)
-            }
-        };
-        let line = Line::from(vec![
-            Span::styled(
-                " softnet ",
-                Style::default()
-                    .fg(Color::Cyan)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::styled(
-                "[n] ",
-                Style::default()
-                    .fg(Color::Yellow)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::styled(
-                format!("proc {:.0}/s  ", t.processed),
-                Style::default().fg(Color::White),
-            ),
-            Span::styled(format!("drop {:.0}/s  ", t.dropped), warn(t.dropped)),
-            Span::styled(
-                format!("squeeze {:.0}/s  ", t.time_squeeze),
-                if t.time_squeeze > 0.0 {
-                    Style::default().fg(Color::Yellow)
-                } else {
-                    Style::default().fg(Color::White)
-                },
-            ),
-            Span::styled(
-                format!(
-                    "NET_RX {:.0}/s  active {}/{}  ",
-                    t.net_rx,
-                    sn.per_cpu.len(),
-                    sn.online_cpus
-                ),
-                Style::default().fg(Color::White),
-            ),
-        ]);
-        frame.render_widget(Paragraph::new(line), area);
+        self.render_interface_table(frame, chunks[1], snap);
     }
 
     fn render_interface_table(&self, frame: &mut Frame, area: Rect, snap: &NetSnapshot) {
@@ -430,11 +377,16 @@ impl NetView {
             .map(|(idx, iface)| {
                 let selected = idx == self.selected_row;
                 let row_style = if selected {
-                    Style::default()
-                        .fg(Color::Yellow)
-                        .add_modifier(Modifier::BOLD)
+                    Self::selected_interface_style()
                 } else {
                     Style::default().fg(Color::White)
+                };
+                let cell_style = |fg: Color| {
+                    if selected {
+                        Self::selected_interface_style()
+                    } else {
+                        Style::default().fg(fg)
+                    }
                 };
 
                 let state_color = match iface.oper_state.as_str() {
@@ -466,7 +418,9 @@ impl NetView {
                 let spark = sparkline_str(&history, 16, 1.0);
 
                 let err_style = |v: f64| -> Style {
-                    if v > 0.0 {
+                    if selected {
+                        Self::selected_interface_style()
+                    } else if v > 0.0 {
                         Style::default().fg(Color::Red)
                     } else {
                         row_style
@@ -475,14 +429,14 @@ impl NetView {
 
                 Row::new(vec![
                     Cell::from(iface.name.clone()).style(row_style),
-                    Cell::from(iface.iface_type.label()).style(Style::default().fg(type_color)),
-                    Cell::from(iface.oper_state.clone()).style(Style::default().fg(state_color)),
+                    Cell::from(iface.iface_type.label()).style(cell_style(type_color)),
+                    Cell::from(iface.oper_state.clone()).style(cell_style(state_color)),
                     Cell::from(speed_str).style(row_style),
                     Cell::from(format_rate(iface.rates.rx_bytes_per_sec))
-                        .style(Style::default().fg(rate_color(iface.rates.rx_bytes_per_sec))),
+                        .style(cell_style(rate_color(iface.rates.rx_bytes_per_sec))),
                     Cell::from(format!("{:.0}", iface.rates.rx_packets_per_sec)).style(row_style),
                     Cell::from(format_rate(iface.rates.tx_bytes_per_sec))
-                        .style(Style::default().fg(rate_color(iface.rates.tx_bytes_per_sec))),
+                        .style(cell_style(rate_color(iface.rates.tx_bytes_per_sec))),
                     Cell::from(format!("{:.0}", iface.rates.tx_packets_per_sec)).style(row_style),
                     Cell::from(format!("{:.0}", iface.rates.rx_errors_per_sec))
                         .style(err_style(iface.rates.rx_errors_per_sec)),
@@ -492,8 +446,13 @@ impl NetView {
                         .style(err_style(iface.rates.rx_dropped_per_sec)),
                     Cell::from(format!("{:.0}", iface.rates.tx_dropped_per_sec))
                         .style(err_style(iface.rates.tx_dropped_per_sec)),
-                    Cell::from(spark).style(Style::default().fg(Color::Cyan)),
+                    Cell::from(spark).style(cell_style(Color::Cyan)),
                 ])
+                .style(if selected {
+                    Self::selected_interface_style()
+                } else {
+                    Style::default()
+                })
             })
             .collect();
 
@@ -551,11 +510,11 @@ impl NetView {
         let chunks = Layout::default()
             .direction(Direction::Vertical)
             .constraints([
-                Constraint::Length(5),      // Header info
-                Constraint::Length(3),      // Sparkline RX
-                Constraint::Length(3),      // Sparkline TX
-                Constraint::Percentage(45), // Counter table
-                Constraint::Min(0),         // Qdisc
+                Constraint::Length(5),  // Header info
+                Constraint::Length(3),  // Sparkline RX
+                Constraint::Length(3),  // Sparkline TX
+                Constraint::Length(11), // Counter table: border + header + 8 rows
+                Constraint::Min(0),     // Qdisc
             ])
             .split(area);
 
@@ -1739,7 +1698,95 @@ mod tests {
     }
 
     #[test]
-    fn overview_shows_the_softnet_strip_on_a_narrow_terminal() {
+    fn detail_counters_height_matches_content() {
+        use crate::top::net::collector::{NetDevCounters, NetDevRates};
+        use std::collections::VecDeque;
+
+        let mut snap = snapshot(SoftnetStats::default());
+        snap.interfaces = vec![NetInterface {
+            name: "eth0".to_string(),
+            counters: NetDevCounters::default(),
+            rates: NetDevRates::default(),
+            iface_type: InterfaceType::Physical,
+            speed_mbps: 1000,
+            oper_state: "up".to_string(),
+            rx_history: VecDeque::new(),
+            tx_history: VecDeque::new(),
+        }];
+        let mut v = NetView::new();
+        v.mode = NetViewMode::InterfaceDetail;
+        v.detail_iface_name = Some("eth0".to_string());
+        v.show_virtual = true;
+        let (w, h) = (140u16, 45u16);
+        let area = Rect::new(0, 0, w, h);
+        let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
+        terminal.draw(|f| v.render(f, area, &snap)).unwrap();
+        let buf = terminal.backend().buffer();
+        let line_text = |y: u16| (0..w).map(|x| buf[(x, y)].symbol()).collect::<String>();
+        let last_counter = (0..h)
+            .find(|&y| line_text(y).contains("Multicast/Colls"))
+            .expect("last counter row missing");
+        let qdisc = (0..h)
+            .find(|&y| line_text(y).contains("Qdisc of eth0"))
+            .expect("qdisc panel missing");
+        assert!(
+            qdisc.saturating_sub(last_counter) <= 3,
+            "Counters panel wastes space: last row y={last_counter}, qdisc y={qdisc}"
+        );
+    }
+
+    #[test]
+    fn overview_selected_interface_has_background() {
+        use crate::top::net::collector::{NetDevCounters, NetDevRates};
+        use std::collections::VecDeque;
+
+        let iface = |name: &str| NetInterface {
+            name: name.to_string(),
+            counters: NetDevCounters::default(),
+            rates: NetDevRates::default(),
+            iface_type: InterfaceType::Physical,
+            speed_mbps: 1000,
+            oper_state: "up".to_string(),
+            rx_history: VecDeque::new(),
+            tx_history: VecDeque::new(),
+        };
+        let mut snap = snapshot(SoftnetStats::default());
+        snap.interfaces = vec![iface("eth0"), iface("eth1")];
+        let mut v = NetView::new();
+        v.selected_row = 1;
+        let (w, h) = (140u16, 20u16);
+        let area = Rect::new(0, 0, w, h);
+        let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
+        terminal.draw(|f| v.render(f, area, &snap)).unwrap();
+        let buf = terminal.backend().buffer();
+        let row_y = (0..h)
+            .find(|&y| {
+                (0..w)
+                    .map(|x| buf[(x, y)].symbol())
+                    .collect::<String>()
+                    .contains("eth1")
+            })
+            .expect("eth1 row missing");
+        let blue_cells = (0..w)
+            .filter(|&x| buf[(x, row_y)].bg == Color::Blue)
+            .count();
+        assert!(
+            blue_cells > 10,
+            "selected row has no background: {blue_cells} cells"
+        );
+        let other_y = (0..h)
+            .find(|&y| {
+                (0..w)
+                    .map(|x| buf[(x, y)].symbol())
+                    .collect::<String>()
+                    .contains("eth0")
+            })
+            .expect("eth0 row missing");
+        assert!((0..w).all(|x| buf[(x, other_y)].bg != Color::Blue));
+    }
+
+    #[test]
+    fn overview_does_not_show_a_softnet_strip() {
         let softnet = SoftnetStats {
             available: true,
             columns: 11,
@@ -1766,10 +1813,22 @@ mod tests {
             .draw(|f| NetView::new().render(f, area, &snap))
             .unwrap();
         let text = text_of(terminal.backend().buffer(), area);
-        assert!(text.contains("softnet"), "strip missing: {text}");
-        assert!(text.contains("proc 151/s"), "rates missing: {text}");
-        assert!(text.contains("drop 3/s"), "drops missing: {text}");
-        assert!(text.contains("softnet [n]"), "entry hint missing: {text}");
+        assert!(
+            !text.contains("softnet [n]"),
+            "strip must be removed: {text}"
+        );
+        assert!(
+            !text.contains("proc 151/s"),
+            "strip must be removed: {text}"
+        );
+        assert!(
+            !text.contains("NET_RX 0/s"),
+            "strip must be removed: {text}"
+        );
+        assert!(
+            text.contains("Softnet"),
+            "Softnet view tab must remain: {text}"
+        );
     }
 
     #[test]
