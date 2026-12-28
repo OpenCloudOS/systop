@@ -10,7 +10,7 @@ RELEASE_BIN := target/$(TARGET_TRIPLE)/release/systop
 all: release
 
 # Compile BPF C programs (requires clang; output committed to git)
-bpf: bpf-trigger bpf-latency bpf-taskstate bpf-kvm-exit
+bpf: bpf-trigger bpf-latency bpf-taskstate bpf-kvm-exit bpf-oncpu
 	clang -O2 -g -target bpf -D__TARGET_ARCH_x86 -I bpf/ -c bpf/task_iter.bpf.c -o bpf/task_iter.bpf.o
 	@echo "BPF program compiled: bpf/task_iter.bpf.o"
 	@ls -la bpf/task_iter.bpf.o
@@ -41,6 +41,11 @@ bpf-latency:
 bpf-taskstate:
 	clang -O2 -mcpu=v1 -target bpf -c bpf/taskstate.bpf.c -o bpf/taskstate.bpf.o
 	@echo "BPF taskstate program compiled: bpf/taskstate.bpf.o"
+
+# Per-CPU task runtime for the CPU drill-down. Architecture-neutral bytecode.
+bpf-oncpu:
+	clang -O2 -g -mcpu=v1 -target bpf -I bpf/ -c bpf/oncpu_runtime.bpf.c -o bpf/oncpu_runtime.bpf.o
+	@echo "BPF oncpu runtime program compiled: bpf/oncpu_runtime.bpf.o"
 
 # KVM exit reason counting. Unlike the programs above this one *is*
 # architecture specific: the kvm_exit tracepoint carries `ret`/`esr_ec` on

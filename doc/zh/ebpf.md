@@ -15,6 +15,7 @@ systop 使用 **C 编写 BPF 程序、clang 预编译、Aya 在用户态加载**
 | `trigger_long_syscall.bpf.c` | 受筛选系统调用的长耗时 | [Trigger](daemon/trigger.md) |
 | `bio_latency.bpf.c` / `runq_latency.bpf.c` | I/O 和 runq 延迟直方图 | [Latency](latency.md) |
 | `kvm_exit_stat.bpf.c` | 按架构统计 VM exit 原因 | [模块指标](modules.md) |
+| `oncpu_runtime.bpf.c` | `sched_switch` 累计每 CPU、每 TID 的运行时间 | [模块指标](modules.md) |
 | `taskstate.bpf.c` | 目标线程长等待与入口栈 | [Timeline](daemon/timeline.md) |
 
 仓库中**不存在**旧文档所述的 `bpf/process_monitor.bpf.c` 或 `src/collector/ebpf_backend.rs`。当前进程后端 selector 实际只有 `task_iter` 和 procfs；不要根据残留注释推断还有一个独立 eBPF 进程后端。

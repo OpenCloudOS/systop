@@ -20,6 +20,10 @@ use ratatui::{
 
 use super::background::CpuSnapshot;
 use super::collector::CpuUsage;
+use super::selection::{
+    CpuDirection, GridShape, grid_move, page_move, topology_first, topology_last, topology_move,
+    topology_rows,
+};
 use crate::framework::keymap;
 use crate::framework::widgets::{
     PSI_CPU_SOME, UseBand, UseCell, UseLevel, psi_cell, render_use_band, usage_color, use_level,
@@ -65,6 +69,16 @@ impl CpuSortBy {
         let all = Self::all();
         all[(self.index() + all.len() - 1) % all.len()]
     }
+}
+
+/// One explicit highlight for every selected CPU row/glyph. Using a fixed
+/// background avoids `REVERSED` swapping each span's own foreground color into
+/// a different background (yellow label, metric-colored value).
+pub(super) fn selected_row_style() -> Style {
+    Style::default()
+        .bg(Color::Blue)
+        .fg(Color::White)
+        .add_modifier(Modifier::BOLD)
 }
 
 /// Metric displayed in BarChart mode, switchable via `Tab` / `BackTab`
@@ -196,10 +210,13 @@ impl CpuViewMode {
 /// CPU view state
 pub struct CpuView {
     pub mode: CpuViewMode,
-    pub current_page: usize,
-    /// Per-page capacity, auto-computed from screen dimensions on each render.
-    /// Cell allows write-back from `&self` render methods.
+    /// Per-page capacity for the table, auto-computed on each render.
     pub per_page: Cell<usize>,
+    /// Last rendered numeric-grid geometry, used to move the cursor spatially.
+    grid_shape: Cell<GridShape>,
+    /// Cursor target. Pages are derived from this CPU's position in the
+    /// current ordering, so sort, view and resize changes keep the same CPU.
+    selected_cpu: Cell<Option<usize>>,
     /// Current metric shown in BarChart mode
     pub bar_metric: BarChartMetric,
     /// Ordering of the per-CPU grid (`s` / `S`)
@@ -304,8 +321,9 @@ impl CpuView {
     pub fn new(per_page: Option<usize>) -> Self {
         Self {
             mode: CpuViewMode::BarChart,
-            current_page: 0,
             per_page: Cell::new(per_page.unwrap_or(64)),
+            grid_shape: Cell::new(GridShape::new(8, 4)),
+            selected_cpu: Cell::new(None),
             bar_metric: BarChartMetric::Total,
             sort_by: CpuSortBy::CpuId,
             show_help: false,
@@ -316,36 +334,97 @@ impl CpuView {
         self.per_page.get().max(1)
     }
 
-    pub fn next_page(&mut self, total: usize) {
-        let pp = self.per_page();
-        let total_pages = total.div_ceil(pp);
-        if total_pages > 0 {
-            self.current_page = (self.current_page + 1) % total_pages;
+    /// Resolve the cursor against the current display order. If the selected
+    /// CPU vanished, fall back to the first visible CPU.
+    fn resolve_selected(&self, ordered: &[CpuUsage]) -> Option<usize> {
+        if ordered.is_empty() {
+            self.selected_cpu.set(None);
+            return None;
         }
+        if let Some(id) = self.selected_cpu.get()
+            && ordered.iter().any(|u| u.cpu_id == id)
+        {
+            return Some(id);
+        }
+        let first = ordered[0].cpu_id;
+        self.selected_cpu.set(Some(first));
+        Some(first)
     }
 
-    pub fn prev_page(&mut self, total: usize) {
-        let pp = self.per_page();
-        let total_pages = total.div_ceil(pp);
-        if total_pages > 0 && self.current_page > 0 {
-            self.current_page -= 1;
-        } else if total_pages > 0 {
-            self.current_page = total_pages - 1;
-        }
+    pub fn selected_cpu(&self, usages: &[CpuUsage]) -> Option<usize> {
+        let ordered = self.ordered_usages(usages);
+        self.resolve_selected(&ordered)
     }
 
-    /// Jump to the first page (`g` in the shared key standard).
-    pub fn first_page(&mut self) {
-        self.current_page = 0;
+    fn selected_index(&self, ordered: &[CpuUsage]) -> Option<usize> {
+        let selected = self.resolve_selected(ordered)?;
+        ordered.iter().position(|u| u.cpu_id == selected)
     }
 
-    /// Jump to the last page (`G` in the shared key standard).
-    pub fn last_page(&mut self, total: usize) {
-        let pp = self.per_page();
-        let total_pages = total.div_ceil(pp);
-        if total_pages > 0 {
-            self.current_page = total_pages - 1;
+    pub fn move_cursor(&mut self, usages: &[CpuUsage], dir: CpuDirection) {
+        let ordered = self.ordered_usages(usages);
+        if ordered.is_empty() {
+            return;
         }
+        let Some(index) = self.selected_index(&ordered) else {
+            return;
+        };
+        let next = match self.mode {
+            CpuViewMode::BarChart => grid_move(index, ordered.len(), self.grid_shape.get(), dir),
+            CpuViewMode::Table => grid_move(
+                index,
+                ordered.len(),
+                GridShape::new(self.per_page(), 1),
+                dir,
+            ),
+            CpuViewMode::Topology => {
+                let rows = topology_rows(&ordered);
+                topology_move(&rows, Some(ordered[index].cpu_id), dir)
+                    .and_then(|cpu| ordered.iter().position(|u| u.cpu_id == cpu))
+                    .unwrap_or(index)
+            }
+        };
+        self.selected_cpu.set(Some(ordered[next].cpu_id));
+    }
+
+    /// Move by whole pages. Topology has no pages and leaves the cursor alone.
+    pub fn move_page(&mut self, usages: &[CpuUsage], delta: isize) {
+        let ordered = self.ordered_usages(usages);
+        if ordered.is_empty() {
+            return;
+        }
+        let Some(index) = self.selected_index(&ordered) else {
+            return;
+        };
+        let per_page = match self.mode {
+            CpuViewMode::BarChart => self.grid_shape.get().per_page(),
+            CpuViewMode::Table => self.per_page(),
+            CpuViewMode::Topology => return,
+        };
+        let next = page_move(index, ordered.len(), per_page, delta);
+        self.selected_cpu.set(Some(ordered[next].cpu_id));
+    }
+
+    /// Jump to the first entry (`g`).
+    pub fn first_cpu(&mut self, usages: &[CpuUsage]) {
+        let ordered = self.ordered_usages(usages);
+        let target = if self.mode == CpuViewMode::Topology {
+            topology_first(&topology_rows(&ordered)).or_else(|| ordered.first().map(|u| u.cpu_id))
+        } else {
+            ordered.first().map(|u| u.cpu_id)
+        };
+        self.selected_cpu.set(target);
+    }
+
+    /// Jump to the last entry (`G`).
+    pub fn last_cpu(&mut self, usages: &[CpuUsage]) {
+        let ordered = self.ordered_usages(usages);
+        let target = if self.mode == CpuViewMode::Topology {
+            topology_last(&topology_rows(&ordered)).or_else(|| ordered.last().map(|u| u.cpu_id))
+        } else {
+            ordered.last().map(|u| u.cpu_id)
+        };
+        self.selected_cpu.set(target);
     }
 
     /// Switch to next bar chart metric (Tab key)
@@ -361,13 +440,11 @@ impl CpuView {
     /// Cycle the per-CPU ordering (`s`).
     pub fn next_sort(&mut self) {
         self.sort_by = self.sort_by.next();
-        self.current_page = 0;
     }
 
     /// Cycle the per-CPU ordering backwards (`S`).
     pub fn prev_sort(&mut self) {
         self.sort_by = self.sort_by.prev();
-        self.current_page = 0;
     }
 
     /// Order a snapshot's per-CPU entries for display. `CpuId` keeps the
@@ -396,19 +473,24 @@ impl CpuView {
     pub fn render(&self, frame: &mut Frame, area: Rect, snap: &CpuSnapshot) {
         let usages = self.ordered_usages(&snap.usages);
         let usages: &[CpuUsage] = usages.as_ref();
+        let selected = self.resolve_selected(usages);
         let chunks = Layout::default()
             .direction(Direction::Vertical)
-            .constraints([Constraint::Length(UseBand::HEIGHT), Constraint::Min(0)])
+            .constraints([
+                Constraint::Length(UseBand::HEIGHT),
+                Constraint::Length(1),
+                Constraint::Min(0),
+            ])
             .split(area);
 
-        // USE band first so utilization / saturation / errors are readable in
-        // every mode.
+        // USE band and cursor summary stay visible in every mode.
         render_use_band(frame, chunks[0], &use_band(snap));
+        self.render_selection_bar(frame, chunks[1], usages, selected, snap.replay);
 
         match self.mode {
-            CpuViewMode::BarChart => self.render_barchart(frame, chunks[1], usages),
-            CpuViewMode::Table => self.render_table(frame, chunks[1], usages),
-            CpuViewMode::Topology => self.render_topology(frame, chunks[1], usages),
+            CpuViewMode::BarChart => self.render_barchart(frame, chunks[2], usages, selected),
+            CpuViewMode::Table => self.render_table(frame, chunks[2], usages, selected),
+            CpuViewMode::Topology => self.render_topology(frame, chunks[2], usages, selected),
         }
 
         if self.show_help {
@@ -416,11 +498,66 @@ impl CpuView {
         }
     }
 
+    fn render_selection_bar(
+        &self,
+        frame: &mut Frame,
+        area: Rect,
+        usages: &[CpuUsage],
+        selected: Option<usize>,
+        replay: bool,
+    ) {
+        let Some(cpu_id) = selected else {
+            return;
+        };
+        let Some(usage) = usages.iter().find(|u| u.cpu_id == cpu_id) else {
+            return;
+        };
+        let mut spans = vec![
+            Span::styled(
+                format!(" CPU{cpu_id} "),
+                Style::default()
+                    .fg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                format!("{:>6.2}% ", usage.total),
+                Style::default()
+                    .fg(usage_color(usage.total))
+                    .add_modifier(Modifier::BOLD),
+            ),
+        ];
+        if let Some(topo) = &usage.topology {
+            spans.push(Span::styled(
+                format!(
+                    "SOCK {}  CORE {}  NUMA {}  ",
+                    topo.socket_id, topo.core_id, topo.numa_node
+                ),
+                Style::default().fg(Color::Cyan),
+            ));
+        }
+        let action_hint = if replay {
+            "Live view only: recordings contain no eBPF runtime data "
+        } else {
+            "Enter: per-CPU processes "
+        };
+        spans.push(Span::styled(
+            action_hint,
+            Style::default().fg(Color::DarkGray),
+        ));
+        frame.render_widget(Paragraph::new(Line::from(spans)), area);
+    }
+
     /// Render numeric mode: per-CPU metric values displayed as colored numbers.
     ///
     /// Each row shows: `CPU0   42.3%` with color based on the value.
     /// Automatically splits into multiple columns when CPUs exceed available height.
-    fn render_barchart(&self, frame: &mut Frame, area: Rect, usages: &[CpuUsage]) {
+    fn render_barchart(
+        &self,
+        frame: &mut Frame,
+        area: Rect,
+        usages: &[CpuUsage],
+        selected: Option<usize>,
+    ) {
         let chunks = Layout::default()
             .direction(Direction::Vertical)
             .constraints([
@@ -482,9 +619,13 @@ impl CpuView {
         };
         let per_page = (rows_per_col * cols_fit).max(1);
         self.per_page.set(per_page);
+        self.grid_shape.set(GridShape::new(rows_per_col, cols_fit));
 
         let total_pages = total_cpus.div_ceil(per_page);
-        let current_page = self.current_page.min(total_pages.saturating_sub(1));
+        let selected_index = selected
+            .and_then(|cpu| usages.iter().position(|u| u.cpu_id == cpu))
+            .unwrap_or(0);
+        let current_page = (selected_index / per_page).min(total_pages.saturating_sub(1));
 
         let outer_block = Block::default().borders(Borders::ALL).title(format!(
             " {} per CPU │ Page {}/{} │ Sort: {} ",
@@ -552,13 +693,20 @@ impl CpuView {
                         format!("CPU{}", u.cpu_id),
                         width = label_width
                     );
-
+                    let is_selected = selected == Some(u.cpu_id);
+                    let label_style = if is_selected {
+                        selected_row_style()
+                    } else {
+                        Style::default().fg(Color::DarkGray)
+                    };
+                    let value_style = if is_selected {
+                        selected_row_style()
+                    } else {
+                        Style::default().fg(color).add_modifier(Modifier::BOLD)
+                    };
                     Line::from(vec![
-                        Span::styled(format!(" {}", label), Style::default().fg(Color::DarkGray)),
-                        Span::styled(
-                            format!(" {:>6.2}%", val),
-                            Style::default().fg(color).add_modifier(Modifier::BOLD),
-                        ),
+                        Span::styled(format!(" {label}"), label_style),
+                        Span::styled(format!(" {:>6.2}%", val), value_style),
                     ])
                 })
                 .collect();
@@ -572,7 +720,13 @@ impl CpuView {
     }
 
     /// Render table mode: traditional per-CPU table with pagination
-    fn render_table(&self, frame: &mut Frame, area: Rect, usages: &[CpuUsage]) {
+    fn render_table(
+        &self,
+        frame: &mut Frame,
+        area: Rect,
+        usages: &[CpuUsage],
+        selected: Option<usize>,
+    ) {
         let total_cpus = usages.len();
 
         let chunks = Layout::default()
@@ -590,7 +744,10 @@ impl CpuView {
         self.per_page.set(per_page);
 
         let total_pages = total_cpus.div_ceil(per_page);
-        let current_page = self.current_page.min(total_pages.saturating_sub(1));
+        let selected_index = selected
+            .and_then(|cpu| usages.iter().position(|u| u.cpu_id == cpu))
+            .unwrap_or(0);
+        let current_page = (selected_index / per_page).min(total_pages.saturating_sub(1));
 
         let start_idx = current_page * per_page;
         let end_idx = (start_idx + per_page).min(total_cpus);
@@ -657,6 +814,7 @@ impl CpuView {
                     ("-".into(), "-".into(), "-".into())
                 };
 
+                let is_selected = selected == Some(usage.cpu_id);
                 Row::new(vec![
                     format!("CPU{}", usage.cpu_id),
                     format!("{:>6.2}", usage.total),
@@ -677,7 +835,11 @@ impl CpuView {
                     core,
                     numa,
                 ])
-                .style(Style::default().fg(color))
+                .style(if is_selected {
+                    selected_row_style()
+                } else {
+                    Style::default().fg(color)
+                })
             })
             .collect();
 
@@ -706,8 +868,18 @@ impl CpuView {
         frame.render_widget(table, chunks[1]);
     }
 
-    /// Render topology mode: grouped by Socket → NUMA → Core
-    fn render_topology(&self, frame: &mut Frame, area: Rect, usages: &[CpuUsage]) {
+    /// Render topology mode: grouped by Socket → NUMA → Core.
+    ///
+    /// The selected cell is kept inside both the vertical and horizontal
+    /// viewport. The selection bar names it, because the heatmap glyphs alone
+    /// do not carry CPU ids.
+    fn render_topology(
+        &self,
+        frame: &mut Frame,
+        area: Rect,
+        usages: &[CpuUsage],
+        selected: Option<usize>,
+    ) {
         let chunks = Layout::default()
             .direction(Direction::Vertical)
             .constraints([
@@ -729,26 +901,38 @@ impl CpuView {
             );
         frame.render_widget(title_widget, chunks[0]);
 
-        // Group by socket → NUMA → core
-        let mut socket_map: std::collections::BTreeMap<
-            usize,
-            std::collections::BTreeMap<usize, Vec<&CpuUsage>>,
-        > = std::collections::BTreeMap::new();
-
-        for usage in usages {
-            if let Some(ref topo) = usage.topology {
-                socket_map
-                    .entry(topo.socket_id)
-                    .or_default()
-                    .entry(topo.numa_node)
-                    .or_default()
-                    .push(usage);
-            }
+        let block = Block::default()
+            .borders(Borders::ALL)
+            .title(" Socket → NUMA → Core ");
+        let inner = block.inner(chunks[1]);
+        let available_height = inner.height as usize;
+        let available_cols = inner.width.saturating_sub(4) as usize;
+        let rows = topology_rows(usages);
+        if rows.is_empty() {
+            frame.render_widget(
+                Paragraph::new(" No CPU topology available ")
+                    .block(block)
+                    .style(Style::default().fg(Color::DarkGray)),
+                chunks[1],
+            );
+            return;
         }
 
+        let by_id: std::collections::HashMap<usize, &CpuUsage> =
+            usages.iter().map(|u| (u.cpu_id, u)).collect();
+        let blocks = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
         let mut lines: Vec<Line> = Vec::new();
+        let mut selected_line = None;
 
-        for (socket_id, numa_map) in &socket_map {
+        let mut start = 0;
+        while start < rows.len() {
+            let socket_id = rows[start].socket_id;
+            let end = rows[start..]
+                .iter()
+                .position(|row| row.socket_id != socket_id)
+                .map(|n| start + n)
+                .unwrap_or(rows.len());
+
             lines.push(Line::from(vec![Span::styled(
                 format!("╔═ Socket {} ", socket_id),
                 Style::default()
@@ -756,14 +940,22 @@ impl CpuView {
                     .add_modifier(Modifier::BOLD),
             )]));
 
-            for (numa_id, cpus) in numa_map {
+            for row in &rows[start..end] {
+                let cpus: Vec<&CpuUsage> = row
+                    .cpu_ids
+                    .iter()
+                    .filter_map(|id| by_id.get(id).copied())
+                    .collect();
+                if cpus.is_empty() {
+                    continue;
+                }
                 let avg_usage = cpus.iter().map(|c| c.total).sum::<f64>() / cpus.len() as f64;
                 let color = usage_color(avg_usage);
 
                 lines.push(Line::from(vec![
                     Span::raw("║ "),
                     Span::styled(
-                        format!("├─ NUMA {} ", numa_id),
+                        format!("├─ NUMA {} ", row.numa_id),
                         Style::default().fg(Color::Cyan),
                     ),
                     Span::styled(
@@ -772,19 +964,30 @@ impl CpuView {
                     ),
                 ]));
 
-                // Show CPUs as compact heatmap-like line
-                let mut cpu_spans: Vec<Span> = vec![Span::raw("║   ")];
-                for cpu in cpus {
-                    let blocks = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
+                let selected_col =
+                    selected.and_then(|cpu| cpus.iter().position(|item| item.cpu_id == cpu));
+                let offset = selected_col
+                    .map(|col| col.saturating_sub(available_cols.saturating_sub(1)))
+                    .unwrap_or(0);
+                let mut spans: Vec<Span> = vec![Span::raw("║   ")];
+                for (col, cpu) in cpus.iter().enumerate().skip(offset).take(available_cols) {
                     let idx = ((cpu.total / 100.0) * (blocks.len() - 1) as f64)
                         .round()
                         .clamp(0.0, (blocks.len() - 1) as f64)
                         as usize;
                     let ch = blocks[idx];
-                    let color = usage_color(cpu.total);
-                    cpu_spans.push(Span::styled(ch.to_string(), Style::default().fg(color)));
+                    let is_selected = selected == Some(cpu.cpu_id) && Some(col) == selected_col;
+                    let style = if is_selected {
+                        selected_row_style()
+                    } else {
+                        Style::default().fg(usage_color(cpu.total))
+                    };
+                    spans.push(Span::styled(ch.to_string(), style));
                 }
-                lines.push(Line::from(cpu_spans));
+                lines.push(Line::from(spans));
+                if selected_col.is_some() && available_cols > 0 {
+                    selected_line = Some(lines.len() - 1);
+                }
             }
 
             lines.push(Line::from(Span::styled(
@@ -792,13 +995,21 @@ impl CpuView {
                 Style::default().fg(Color::Yellow),
             )));
             lines.push(Line::from(""));
+            start = end;
         }
 
-        let topo_widget = Paragraph::new(lines).block(
-            Block::default()
-                .borders(Borders::ALL)
-                .title(" Socket → NUMA → Core "),
-        );
+        let scroll = selected_line
+            .filter(|line| available_height > 0 && *line >= available_height)
+            .map(|line| line + 1 - available_height)
+            .unwrap_or(0)
+            .min(lines.len().saturating_sub(available_height.max(1)));
+        let visible: Vec<Line> = lines
+            .into_iter()
+            .skip(scroll)
+            .take(available_height)
+            .collect();
+
+        let topo_widget = Paragraph::new(visible).block(block);
         frame.render_widget(topo_widget, chunks[1]);
     }
 
@@ -1003,14 +1214,18 @@ mod tests {
     }
 
     #[test]
-    fn switching_sort_resets_to_first_page() {
+    fn sorting_keeps_the_selected_cpu() {
+        let data = vec![usage(0, 10.0), usage(2, 90.0), usage(7, 40.0)];
         let mut v = CpuView::new(None);
-        v.current_page = 7;
+        v.selected_cpu.set(Some(2));
+
         v.next_sort();
-        assert_eq!(v.current_page, 0);
-        v.current_page = 3;
+        assert_eq!(v.selected_cpu(&data), Some(2));
+        assert_eq!(v.sort_by, CpuSortBy::UsageDesc);
+
         v.prev_sort();
-        assert_eq!(v.current_page, 0);
+        assert_eq!(v.selected_cpu(&data), Some(2));
+        assert_eq!(v.sort_by, CpuSortBy::CpuId);
     }
 
     #[test]
@@ -1024,7 +1239,7 @@ mod tests {
                 ..Default::default()
             };
             let mut v = CpuView::new(None);
-            v.last_page(cpus);
+            v.last_cpu(&snap.usages);
             let (w, h) = (160u16, 45u16);
             let area = Rect::new(0, 0, w, h);
             let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
@@ -1050,6 +1265,187 @@ mod tests {
         assert!(
             rows.iter()
                 .any(|(k, d)| k.starts_with("Tab") && *d == "Metric")
+        );
+    }
+}
+
+#[cfg(test)]
+mod selection_view_tests {
+    use super::*;
+    use crate::top::cpu::collector::CpuTopologyInfo;
+    use ratatui::{Terminal, backend::TestBackend};
+
+    fn usage_with_topology(cpu_id: usize, total: f64, numa: usize) -> CpuUsage {
+        CpuUsage {
+            cpu_id,
+            total,
+            topology: Some(CpuTopologyInfo {
+                socket_id: 0,
+                core_id: cpu_id,
+                numa_node: numa,
+                online: true,
+            }),
+            ..Default::default()
+        }
+    }
+
+    fn render_highlighted(v: &CpuView, snap: &CpuSnapshot, w: u16, h: u16) -> (String, bool) {
+        let area = Rect::new(0, 0, w, h);
+        let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
+        terminal.draw(|f| v.render(f, area, snap)).unwrap();
+        let buf = terminal.backend().buffer();
+        let text = (0..h)
+            .map(|y| (0..w).map(|x| buf[(x, y)].symbol()).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let highlighted = (0..h).any(|y| {
+            (0..w).any(|x| {
+                let cell = &buf[(x, y)];
+                cell.bg == Color::Blue && cell.fg == Color::White && cell.symbol() != " "
+            })
+        });
+        (text, highlighted)
+    }
+
+    #[test]
+    fn selected_cpu_stays_highlighted_without_an_arrow_after_resize() {
+        let snap = CpuSnapshot {
+            usages: (0..200)
+                .map(|id| usage_with_topology(id, id as f64 * 0.4, 0))
+                .collect(),
+            ..Default::default()
+        };
+        let mut v = CpuView::new(None);
+        v.last_cpu(&snap.usages);
+
+        for mode in [CpuViewMode::BarChart, CpuViewMode::Table] {
+            v.mode = mode;
+            for (w, h) in [(120, 35), (70, 16)] {
+                let (text, highlighted) = render_highlighted(&v, &snap, w, h);
+                assert!(
+                    !text.contains('▶'),
+                    "selected CPU must not be marked with an arrow in {mode:?}: {text}"
+                );
+                assert!(
+                    highlighted,
+                    "selection highlight lost in {mode:?} at {w}x{h}: {text}"
+                );
+                if mode == CpuViewMode::BarChart {
+                    assert!(
+                        text.matches("CPU199").count() >= 2,
+                        "selected CPU must be visible in the grid and summary at {w}x{h}: {text}"
+                    );
+                } else {
+                    // Narrow tables truncate the CPU id column; the persistent
+                    // selection bar still identifies the selected CPU.
+                    assert!(text.contains("CPU199"), "{text}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn selected_cpu_label_and_utilization_share_one_background() {
+        let snap = CpuSnapshot {
+            usages: (0..8)
+                .map(|id| CpuUsage {
+                    cpu_id: id,
+                    total: 10.0 + id as f64 * 10.0,
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let v = CpuView::new(None);
+        v.selected_cpu.set(Some(3));
+
+        let (w, h) = (100u16, 24u16);
+        let area = Rect::new(0, 0, w, h);
+        let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
+        terminal.draw(|f| v.render(f, area, &snap)).unwrap();
+        let buf = terminal.backend().buffer();
+
+        let row = (0..h).find_map(|y| {
+            let cells: Vec<_> = (0..w).map(|x| &buf[(x, y)]).collect();
+            let has_blue = cells.iter().any(|cell| cell.bg == Color::Blue);
+            if !has_blue {
+                return None;
+            }
+            let selected: String = cells
+                .iter()
+                .filter(|cell| cell.bg == Color::Blue)
+                .map(|cell| cell.symbol())
+                .collect();
+            Some(selected)
+        });
+
+        let selected = row.expect("selected CPU row must have a blue background");
+        assert!(selected.contains("CPU3"), "label missing: {selected:?}");
+        assert!(selected.contains('%'), "utilization missing: {selected:?}");
+        assert!(
+            !selected.contains('▶'),
+            "selection should be highlight-only: {selected:?}"
+        );
+    }
+
+    #[test]
+    fn sorting_keeps_the_cursor_on_the_same_cpu() {
+        let snap = CpuSnapshot {
+            usages: (0..40)
+                .map(|id| CpuUsage {
+                    cpu_id: id,
+                    total: (40 - id) as f64,
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let mut v = CpuView::new(None);
+        v.mode = CpuViewMode::Table;
+        v.selected_cpu.set(Some(7));
+        v.next_sort();
+        assert_eq!(v.selected_cpu(&snap.usages), Some(7));
+        let (text, highlighted) = render_highlighted(&v, &snap, 100, 20);
+        assert!(text.contains("CPU7"), "{text}");
+        assert!(!text.contains('▶'), "{text}");
+        assert!(highlighted, "selected row lost its highlight: {text}");
+    }
+
+    #[test]
+    fn topology_scrolls_the_selected_cell_into_view() {
+        let snap = CpuSnapshot {
+            usages: (0..60)
+                .map(|id| usage_with_topology(id, 50.0 + id as f64 * 0.5, id / 20))
+                .collect(),
+            ..Default::default()
+        };
+        let mut v = CpuView::new(None);
+        v.mode = CpuViewMode::Topology;
+        v.last_cpu(&snap.usages);
+
+        let area = Rect::new(0, 0, 36, 15);
+        let mut terminal = Terminal::new(TestBackend::new(36, 15)).unwrap();
+        terminal.draw(|f| v.render(f, area, &snap)).unwrap();
+        let buf = terminal.backend().buffer();
+        let text = (0..15)
+            .map(|y| (0..36).map(|x| buf[(x, y)].symbol()).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(
+            text.contains("CPU59"),
+            "selected CPU missing from summary: {text}"
+        );
+        let highlighted = (0..15).any(|y| {
+            (0..36).any(|x| {
+                let cell = &buf[(x, y)];
+                cell.bg == Color::Blue
+                    && cell.fg == Color::White
+                    && ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"].contains(&cell.symbol())
+            })
+        });
+        assert!(
+            highlighted,
+            "selected topology glyph was not brought into the viewport: {text}"
         );
     }
 }

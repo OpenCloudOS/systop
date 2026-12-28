@@ -26,7 +26,8 @@ Multi-module live mode normally uses number or function keys for top-level navig
 
 | Module | Main module-specific keys |
 |---|---|
-| CPU | `Tab` / `Shift-Tab` metric, `m` view mode, `s` / `S` ordering |
+| CPU | `Tab` / `Shift-Tab` metric, `m` view mode, `s` / `S` ordering; arrows move the CPU cursor, `PgUp` / `PgDn` pages, and `Enter` opens the CPU's pinned processes |
+| CPU per-core processes | `Enter` opens process detail, `Esc` / `Backspace` returns to the CPU overview; arrows or `j` / `k` select a process, `PgUp` / `PgDn` page |
 | IRQ | `Tab` / `Shift-Tab` hard/soft IRQ, `c` CPU-filter input, `r` soft IRQ alias |
 | IO | `Tab` / `Shift-Tab` devices/processes, `p` partitions, `o` process view |
 | Network | `Tab` / `Shift-Tab` interfaces/protocols/softnet, `v` virtual interfaces, `p` protocol statistics, `n` softnet, `s` softnet sort |

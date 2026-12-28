@@ -26,7 +26,8 @@
 
 | 模块 | 主要私有键 |
 |---|---|
-| CPU | `Tab` / `Shift-Tab` 切换指标，`m` 切换视图，`s` / `S` 改变排序 |
+| CPU | `Tab` / `Shift-Tab` 切换指标，`m` 切换视图，`s` / `S` 改变排序；方向键移动选核光标，`PgUp` / `PgDn` 翻页，`Enter` 查看该核的绑核进程 |
+| CPU 每核进程 | `Enter` 打开进程详情，`Esc` / `Backspace` 返回 CPU 总览；方向键或 `j` / `k` 选进程，`PgUp` / `PgDn` 翻页 |
 | IRQ | `Tab` / `Shift-Tab` 切换硬中断/软中断，`c` 输入 CPU 过滤，`r` 软中断别名 |
 | IO | `Tab` / `Shift-Tab` 切换设备/进程，`p` 分区，`o` 进程视图 |
 | Network | `Tab` / `Shift-Tab` 循环切换接口/协议/softnet，`v` 虚拟接口，`p` 协议统计，`n` softnet，`s` softnet 排序 |

@@ -15,6 +15,7 @@ systop writes BPF programs in **C, precompiles them with clang, and loads them f
 | `trigger_long_syscall.bpf.c` | Long duration of selected syscalls | [Trigger](daemon/trigger.md) |
 | `bio_latency.bpf.c` / `runq_latency.bpf.c` | I/O and run-queue latency histograms | [Latency](latency.md) |
 | `kvm_exit_stat.bpf.c` | Architecture-specific VM-exit reason counts | [Module reference](modules.md) |
+| `oncpu_runtime.bpf.c` | Per-CPU, per-TID runtime from `sched_switch` | [Module reference](modules.md) |
 | `taskstate.bpf.c` | Long target-thread waits and entry stacks | [Timeline](daemon/timeline.md) |
 
 The repository contains **neither** the old `bpf/process_monitor.bpf.c` nor `src/collector/ebpf_backend.rs`. The current process-backend selector has only `task_iter` and procfs; do not infer an additional standalone eBPF process backend from stale comments.

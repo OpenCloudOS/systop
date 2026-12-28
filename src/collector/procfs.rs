@@ -609,8 +609,11 @@ fn read_proc_pid_stat_inner(pid: u32, _tgid: u32) -> Option<ProcStat> {
 fn read_proc_pid_stat_inner_path(path: &str) -> Option<ProcStat> {
     let mut buf = [0u8; 512];
     let n = pread_file(path, &mut buf)?;
-    let content = &buf[..n];
+    parse_proc_stat_content(&buf[..n])
+}
 
+/// Parse the contents of `/proc/<pid>/stat` or a thread's task stat file.
+pub fn parse_proc_stat_content(content: &[u8]) -> Option<ProcStat> {
     // Find comm field boundaries: "(comm_name)"
     let comm_start = memchr::memchr(b'(', content)?;
     let comm_end = memchr::memrchr(b')', content)?;
@@ -619,7 +622,7 @@ fn read_proc_pid_stat_inner_path(path: &str) -> Option<ProcStat> {
         .ok()?
         .to_string();
 
-    if comm_end + 2 >= n {
+    if comm_end + 2 >= content.len() {
         return None;
     }
     let rest = &content[comm_end + 2..];

@@ -169,20 +169,22 @@ pub const BINDINGS: &[KeyBinding] = &[
     kb("↑↓/j k", "Move", Layer::Common),
     kb("PgUp/PgDn", "Page", Layer::Common),
     kb("g/G", "Top/Bottom", Layer::Common),
-    // CPU / Memory / process have no detail view; MSR enters detail with `d`;
-    // inside the process detail view `Enter` expands a callchain instead.
+    // Memory and the standalone process list have no detail view; MSR enters
+    // detail with `d`. Inside the process detail view `Enter` expands a
+    // callchain instead.
     kb_except(
         "Enter",
         "Detail",
         Layer::Common,
-        &["CPU", "Memory", "process", "MSR/PMC", "Process detail"],
+        &["Memory", "process", "MSR/PMC", "Process detail"],
     ),
-    // These three have no sub-view to pop back from.
+    // These have no sub-view to pop back from. Inside CPU's pinned-process
+    // pages the module consumes Esc before it can quit the module.
     kb_except(
         "Esc/Backspace",
         "Back",
         Layer::Common,
-        &["CPU", "Memory", "process"],
+        &["Memory", "process"],
     ),
     // Memory and VMM have nothing to order; process sorts via c/m/i; the
     // process detail view has no columns to order and spends `s` on the
@@ -191,7 +193,13 @@ pub const BINDINGS: &[KeyBinding] = &[
         "s",
         "Sort",
         Layer::Common,
-        &["Memory", "VMM", "process", "Process detail"],
+        &[
+            "Memory",
+            "VMM",
+            "process",
+            "Process detail",
+            "CPU pinned process",
+        ],
     ),
     // process renders no help overlay.
     kb_except("h", "Help", Layer::Common, &["process"]),
@@ -203,7 +211,7 @@ pub const BINDINGS: &[KeyBinding] = &[
     kb_mod("Tab/BackTab", "Metric", "CPU"),
     kb_mod("m", "View mode", "CPU"),
     kb_mod("S", "Prev sort", "CPU"),
-    kb_mod("←/→", "Page", "CPU"),
+    kb_mod("←/→", "Select in layout", "CPU"),
     kb_mod("Tab/BackTab", "Devices/processes", "IO"),
     kb_mod("p", "Partitions", "IO"),
     kb_mod("o", "Process view", "IO"),
@@ -239,9 +247,8 @@ pub const BINDINGS: &[KeyBinding] = &[
 ///
 /// Only keys that hold in **every** context are advertised: quitting, the
 /// replay time axis, and tab jumps. Module interaction keys (L3/L4) are
-/// deliberately excluded — support varies per module (CPU has no `Enter`
-/// detail view and no `Esc` back), and each module already documents its own
-/// keys in the help overlay that `h` opens.
+/// deliberately excluded — support varies per module, and each module already
+/// documents its own keys in the help overlay that `h` opens.
 ///
 /// What the current view can actually do.
 ///
@@ -425,8 +432,8 @@ mod tests {
     }
 
     /// The hint bar must only advertise keys valid in *every* context, so it
-    /// must not list module interaction keys — CPU has no `Enter` detail view
-    /// and no `Esc` back, and advertising them there would be a lie.
+    /// must not list module interaction keys; advertising them there would be
+    /// a lie for modules that do not implement them.
     #[test]
     fn hint_bar_omits_module_interaction_keys() {
         let replay = text_of(&hint_line(replay_ctx(), 500));
@@ -580,15 +587,16 @@ mod tests {
         assert!(!keys.contains(&"←/→"), "got: {keys:?}");
     }
 
-    /// L3 is common by convention only: CPU has no detail view, so its help
-    /// must not claim `Enter`. This is exactly what the `except` list guards.
+    /// L3 is common by convention only: modules that do not implement a key
+    /// must not advertise it. CPU now has detail and back levels; process still
+    /// sorts with c/m/i and renders no help overlay.
     #[test]
     fn module_help_omits_keys_the_module_does_not_implement() {
         let cpu: Vec<&str> = module_help_rows("CPU").iter().map(|(k, _)| *k).collect();
-        assert!(!cpu.contains(&"Enter"), "CPU has no detail view: {cpu:?}");
+        assert!(cpu.contains(&"Enter"), "CPU drills into a CPU: {cpu:?}");
         assert!(
-            !cpu.contains(&"Esc/Backspace"),
-            "CPU cannot pop a level: {cpu:?}"
+            cpu.contains(&"Esc/Backspace"),
+            "CPU pages pop before quitting: {cpu:?}"
         );
         assert!(cpu.contains(&"s"), "CPU does sort: {cpu:?}");
         assert!(cpu.contains(&"m"), "CPU does cycle view mode: {cpu:?}");

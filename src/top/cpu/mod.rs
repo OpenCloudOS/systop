@@ -7,6 +7,8 @@
 
 pub mod background;
 pub mod collector;
+pub mod oncpu;
+pub mod selection;
 pub mod view;
 
 use std::io;
@@ -21,15 +23,19 @@ top_facade!(
     CpuModule,
     CpuCollectorBg,
     CpuViewBg,
-    (_tx, rx),
-    (CpuCollectorBg::new().unwrap(), CpuViewBg::new(None), rx)
+    (tx, rx),
+    (
+        CpuCollectorBg::new().unwrap(),
+        CpuViewBg::with_commands(None, tx),
+        rx
+    )
 );
 
 /// Construct a CPU module (used by standalone `systop cpu`, daemon, replay).
 pub fn new(per_page: Option<usize>) -> io::Result<CpuModule> {
     let collector = CpuCollectorBg::new()?;
-    let view = CpuViewBg::new(per_page);
-    let (_cmd_tx, cmd_rx) = std::sync::mpsc::channel();
+    let (cmd_tx, cmd_rx) = std::sync::mpsc::channel();
+    let view = CpuViewBg::with_commands(per_page, cmd_tx);
     Ok(ModuleAdapter::new(collector, view, cmd_rx))
 }
 

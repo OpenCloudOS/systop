@@ -24,7 +24,10 @@ load、PSI 和接口详情的 qdisc 数据属于外部/live-only 信号，不写
 - `user` / `nice` 按 `top` 口径保留 guest/guest_nice；guest 是其子集，不重复相加。
 - 分母不重复加入 guest；`busy = 100% - idle`，因此包含 iowait，iowait 仍单独展示。
 - 支持每核百分比、频率和 Socket/Core/NUMA/online 信息；**没有 `cstate_residency` 采集字段**。
-- 热力图和表格用于大规模 CPU；`Tab` / `Shift-Tab` 切指标，`m` 切视图，`s` / `S` 改排序。
+- 热力图和表格用于大规模 CPU；`Tab` / `Shift-Tab` 切指标，`m` 切视图，`s` / `S` 改排序。方向键按当前布局移动选核光标，`PgUp` / `PgDn` 整页跳转；切换指标、排序或视图后仍选中同一个 CPU。
+- 在总览中按 `Enter` 可查看最近一秒在该核运行过的进程，再按 `Enter` 进入进程详情。成员不再由 affinity 推断，而由 `sched/sched_switch` eBPF 程序在任务切出时累计 `TID × CPU` 的运行纳秒数；用户态每秒取目标 CPU 的累计差值，并补上当前仍在运行任务的未完成片段。
+- `CPU%` 是该进程在该核上的精确运行时间占比，100% 等于占满一个逻辑核；同一进程的多个 TID 会相加。`RUN/TOTAL` 是本区间实际运行的 TID 数与进程总线程数，`PID` / `PPID` / `USER` / `STATE` / `NICE` / `COMMAND` 从 procfs 解析。当前不拆 usr/sys。引擎内部仍用同一采样窗口的 `TOTAL`（`/proc/stat` 的 `100% - idle`）与 `TASKS`（BPF 任务 CPU% 之和）做对账；`OTHER = TOTAL - TASKS` 主要来自 iowait、steal、jiffy 量化/采样边界、首次基线、LRU map 容量和 IRQ/SOFTIRQ 归属重叠。这些细节不再显示在页头。页头按 mpstat 风格展示同窗口的 user / nice / sys / irq / softirq / iowait / idle 百分比；TOTAL/TASKS/OTHER/GAP 仅保留在引擎和自测对账中，不再铺在界面上。自测用例分别验证无 iowait/steal 时两者相等，以及有 BPF 权限时的端到端对账。
+- BPF 程序只在打开列表时加载和附着，离开后卸载，不写入录制；需要 BPF tracepoint 附着权限。加载或附着失败时显示明确错误，不回退到 affinity 列表。回放中 CPU 总览会提示该功能仅支持实时数据。
 
 ```bash
 systop cpu
