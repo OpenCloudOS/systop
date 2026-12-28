@@ -205,7 +205,13 @@ impl NetViewBg {
 impl View for NetViewBg {
     type Snapshot = NetSnapshot;
 
-    fn render(&self, snap: &NetSnapshot, frame: &mut Frame, area: Rect) {
+    fn render(
+        &self,
+        snap: &NetSnapshot,
+        frame: &mut Frame,
+        area: Rect,
+        _ctx: crate::framework::RenderCtx,
+    ) {
         self.view.render(frame, area, snap);
     }
 
@@ -576,7 +582,16 @@ mod tests {
         let (w, h) = (160u16, 45u16);
         let area = ratatui::layout::Rect::new(0, 0, w, h);
         let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
-        terminal.draw(|f| v.render(&snap, f, area)).unwrap();
+        terminal
+            .draw(|f| {
+                v.render(
+                    &snap,
+                    f,
+                    area,
+                    crate::framework::RenderCtx::HOST_OWNS_FOOTER,
+                )
+            })
+            .unwrap();
         let buf = terminal.backend().buffer();
         let text = (0..h)
             .map(|y| (0..w).map(|x| buf[(x, y)].symbol()).collect::<String>())
@@ -630,7 +645,16 @@ mod tests {
         let (w, h) = (160u16, 45u16);
         let area = ratatui::layout::Rect::new(0, 0, w, h);
         let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
-        terminal.draw(|f| v.render(&snap, f, area)).unwrap();
+        terminal
+            .draw(|f| {
+                v.render(
+                    &snap,
+                    f,
+                    area,
+                    crate::framework::RenderCtx::HOST_OWNS_FOOTER,
+                )
+            })
+            .unwrap();
         let buf = terminal.backend().buffer();
         let text = (0..h)
             .map(|y| (0..w).map(|x| buf[(x, y)].symbol()).collect::<String>())

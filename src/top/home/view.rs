@@ -12,6 +12,7 @@
 //   Bottom bar (fixed 1 line): help/shortcut hints
 
 use super::collector::{HomeSnapshot, ProcessSortField, ProcessViewMode};
+use crate::framework::RenderCtx;
 use crate::framework::keymap;
 use crate::framework::widgets::{format_bytes, format_bytes_short, usage_color};
 use ratatui::{
@@ -32,6 +33,7 @@ pub fn render_home(
     filter_input: Option<&str>,
     cpu_filter: &Option<Vec<usize>>,
     cpu_filter_input: Option<&str>,
+    ctx: RenderCtx,
 ) {
     // Outer border
     let outer_block = Block::default().borders(Borders::ALL).title(" systop ");
@@ -47,8 +49,11 @@ pub fn render_home(
     let upper_lines = build_upper_zone(c);
     let upper_height = upper_lines.len() as u16;
 
-    // Layout: upper (resource summary) + lower (process list) + bottom (help bar)
-    let help_height = 1u16;
+    // Layout: upper (resource summary) + lower (process list) + bottom footer.
+    // An active filter prompt needs its own row even when an outer shell owns
+    // the normal hint bar.
+    let footer_active = ctx.paint_footer || filter_input.is_some() || cpu_filter_input.is_some();
+    let help_height = u16::from(footer_active);
     let available_for_procs = inner.height.saturating_sub(upper_height + help_height);
 
     let chunks = Layout::default()
@@ -75,7 +80,7 @@ pub fn render_home(
         render_cpu_filter_bar(frame, help_area, input);
     } else if let Some(input) = filter_input {
         render_filter_bar(frame, help_area, input);
-    } else {
+    } else if ctx.paint_footer {
         render_help_bar(frame, help_area, c, cpu_filter);
     }
 }

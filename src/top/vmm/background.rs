@@ -222,7 +222,13 @@ impl VmmViewBg {
 impl View for VmmViewBg {
     type Snapshot = VmmSnapshot;
 
-    fn render(&self, snap: &VmmSnapshot, frame: &mut Frame, area: Rect) {
+    fn render(
+        &self,
+        snap: &VmmSnapshot,
+        frame: &mut Frame,
+        area: Rect,
+        _ctx: crate::framework::RenderCtx,
+    ) {
         // The snapshot carries every VM's files; render the detailed one.
         let files = self
             .view

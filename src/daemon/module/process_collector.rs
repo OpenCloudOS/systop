@@ -15,7 +15,7 @@ use ratatui::widgets::Paragraph;
 use serde::{Deserialize, Serialize};
 
 use crate::collector::process_backend::BackendPreference;
-use crate::framework::{ModuleAction, MonitorModule};
+use crate::framework::{ModuleAction, MonitorModule, RenderCtx};
 use crate::top::home::process::{ProcessCollector, ProcessInfo, ProcessSortField};
 use crate::top::home::view::{build_proc_header, build_proc_row};
 
@@ -192,7 +192,7 @@ impl MonitorModule for DaemonProcessCollector {
         Ok(())
     }
 
-    fn render(&self, frame: &mut ratatui::Frame, area: Rect) {
+    fn render(&self, frame: &mut ratatui::Frame, area: Rect, _ctx: RenderCtx) {
         if area.height < 3 {
             return;
         }

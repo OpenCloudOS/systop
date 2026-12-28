@@ -23,7 +23,7 @@ use ratatui::{
 
 use super::event_loop::{AppEvent, EventLoop};
 use super::keymap;
-use super::{ModuleAction, MonitorModule};
+use super::{ModuleAction, MonitorModule, RenderCtx};
 
 /// Configuration for the AppRunner
 pub struct AppConfig {
@@ -280,13 +280,12 @@ impl AppRunner {
             // Homepage mode with launched sub-module: full-screen sub-module
             if self.homepage_mode {
                 if let Some(ref launched) = self.launched_module {
-                    // Sub-module renders in the full area; homepage mode draws
-                    // no shared hint bar, so the module owns the whole screen.
-                    // Esc/Backspace to return home is handled by AppRunner::handle_key.
-                    launched.render(frame, size);
+                    // No outer hint bar in this mode, so the launched module
+                    // owns the footer if its current page needs one.
+                    launched.render(frame, size, RenderCtx::VIEW_OWNS_FOOTER);
                 } else {
-                    // Homepage itself
-                    self.render_active_module(frame, size);
+                    // Homepage itself paints its state/footer row.
+                    self.render_active_module(frame, size, RenderCtx::VIEW_OWNS_FOOTER);
                 }
             } else if self.modules.len() > 1 {
                 // Multi-module layout: tab bar + module content + help bar
@@ -300,7 +299,7 @@ impl AppRunner {
                     .split(size);
 
                 self.render_tab_bar(frame, chunks[0]);
-                self.render_active_module(frame, chunks[1]);
+                self.render_active_module(frame, chunks[1], RenderCtx::HOST_OWNS_FOOTER);
                 self.render_help_bar(frame, chunks[2]);
             } else {
                 // Single module layout: module content + help bar
@@ -312,7 +311,7 @@ impl AppRunner {
                     ])
                     .split(size);
 
-                self.render_active_module(frame, chunks[0]);
+                self.render_active_module(frame, chunks[0], RenderCtx::HOST_OWNS_FOOTER);
                 self.render_help_bar(frame, chunks[1]);
             }
         })?;
@@ -356,10 +355,11 @@ impl AppRunner {
         frame.render_widget(tabs, area);
     }
 
-    /// Render the active module's content
-    fn render_active_module(&self, frame: &mut ratatui::Frame, area: Rect) {
+    /// Render the active module's content. The shell owns the footer in
+    /// normal module layouts, so the module receives `ctx`.
+    fn render_active_module(&self, frame: &mut ratatui::Frame, area: Rect, ctx: RenderCtx) {
         if let Some(module) = self.modules.get(self.active_tab) {
-            module.render(frame, area);
+            module.render(frame, area, ctx);
         }
     }
 
@@ -596,8 +596,8 @@ impl MonitorModule for Box<dyn MonitorModule> {
     fn collect(&mut self) -> anyhow::Result<()> {
         (**self).collect()
     }
-    fn render(&self, frame: &mut ratatui::Frame, area: ratatui::layout::Rect) {
-        (**self).render(frame, area)
+    fn render(&self, frame: &mut ratatui::Frame, area: ratatui::layout::Rect, ctx: RenderCtx) {
+        (**self).render(frame, area, ctx)
     }
     fn handle_key(&mut self, key: crossterm::event::KeyEvent) -> ModuleAction {
         (**self).handle_key(key)
@@ -651,7 +651,7 @@ mod tests {
         fn collect(&mut self) -> Result<()> {
             Ok(())
         }
-        fn render(&self, _frame: &mut ratatui::Frame, _area: Rect) {}
+        fn render(&self, _frame: &mut ratatui::Frame, _area: Rect, _ctx: RenderCtx) {}
         fn handle_key(&mut self, key: crossterm::event::KeyEvent) -> ModuleAction {
             if key.code == KeyCode::Tab {
                 self.tabs.fetch_add(1, Ordering::Relaxed);

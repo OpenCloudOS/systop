@@ -179,7 +179,13 @@ impl MsrViewBg {
 impl View for MsrViewBg {
     type Snapshot = MsrSnapshot;
 
-    fn render(&self, snap: &MsrSnapshot, frame: &mut Frame, area: Rect) {
+    fn render(
+        &self,
+        snap: &MsrSnapshot,
+        frame: &mut Frame,
+        area: Rect,
+        _ctx: crate::framework::RenderCtx,
+    ) {
         self.view.render(frame, area, snap);
     }
 

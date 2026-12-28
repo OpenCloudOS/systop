@@ -178,7 +178,13 @@ impl NumaViewBg {
 impl View for NumaViewBg {
     type Snapshot = NumaSnapshot;
 
-    fn render(&self, snap: &NumaSnapshot, frame: &mut Frame, area: Rect) {
+    fn render(
+        &self,
+        snap: &NumaSnapshot,
+        frame: &mut Frame,
+        area: Rect,
+        _ctx: crate::framework::RenderCtx,
+    ) {
         super::view::render_numa(
             frame,
             area,

@@ -83,7 +83,13 @@ impl LatViewBg {
 impl View for LatViewBg {
     type Snapshot = LatSnapshot;
 
-    fn render(&self, snap: &LatSnapshot, frame: &mut Frame, area: Rect) {
+    fn render(
+        &self,
+        snap: &LatSnapshot,
+        frame: &mut Frame,
+        area: Rect,
+        _ctx: crate::framework::RenderCtx,
+    ) {
         let data = LatViewData {
             bio_state: snap.bio_state,
             runq_state: snap.runq_state,

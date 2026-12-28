@@ -64,6 +64,8 @@ Replay 与实时模式有两项重要差异：
 
 底部提示栏由 runner 或 replay 循环统一绘制，只显示当前上下文真正可用的全局键。模块私有键放在 `h` 帮助中，不在底栏重复。帮助是非模态浮层，不应遮住全部数据。
 
+任意一帧只能有一个 footer 绘制者。外层 shell 已为主模块预留并绘制底栏时，向模块传 `RenderCtx::HOST_OWNS_FOOTER`；shell 不画底栏时（例如 homepage 的 `BackgroundRunner`），传 `RenderCtx::VIEW_OWNS_FOOTER`，由当前顶层视图画一次。模块内嵌详情页、二级列表等子页面必须原样透传这个 context，只在 `paint_footer` 为真时绘制 footer，不能按“自己总是全屏”处理，否则就会出现两条 `h:Help q:Quit`。首页自定义的排序状态栏和输入框也遵守同一约定。
+
 | 实现 | 位置 |
 |---|---|
 | 键注册和提示生成 | `src/framework/keymap.rs` |

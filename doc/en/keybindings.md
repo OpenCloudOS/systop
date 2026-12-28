@@ -64,6 +64,8 @@ Replay differs from live mode in two important ways:
 
 The runner or replay loop draws one shared bottom hint bar with only the global keys available in the current context. Module-specific keys live in the `h` help overlay instead of being duplicated in the footer. Help is non-modal and should not cover all monitoring data.
 
+A frame may have exactly one footer painter. When the outer shell already reserves and draws the bottom bar for a module, it passes `RenderCtx::HOST_OWNS_FOOTER`; when the shell draws no bar (for example the homepage `BackgroundRunner`), it passes `RenderCtx::VIEW_OWNS_FOOTER` and only the top-level view paints the footer once. Nested pages such as an in-module detail page or secondary list must forward the same context and paint only when `paint_footer` is true. Treating every nested page as an independent full-screen view produces two `h:Help q:Quit` rows. The homepage's custom sort-status and input bars follow the same ownership rule.
+
 | Implementation | Location |
 |---|---|
 | Key registry and hint generation | `src/framework/keymap.rs` |

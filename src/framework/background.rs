@@ -25,7 +25,7 @@ use ratatui::{Frame, Terminal, backend::CrosstermBackend, layout::Rect};
 
 use super::app_runner::AppRunner;
 use super::event_loop::{AppEvent, EventLoop};
-use super::{ModuleAction, MonitorModule};
+use super::{ModuleAction, MonitorModule, RenderCtx};
 
 /// A versioned, atomically-swappable snapshot shared between the worker
 /// (producer) and the UI thread (consumer). Publishing bumps a monotonic
@@ -105,7 +105,7 @@ pub trait Collector: Send {
 pub trait View: Send {
     type Snapshot: Send + Sync + 'static;
 
-    fn render(&self, snap: &Self::Snapshot, frame: &mut Frame, area: Rect);
+    fn render(&self, snap: &Self::Snapshot, frame: &mut Frame, area: Rect, ctx: RenderCtx);
     /// `snap` may be `None` before the first successful collect (the worker
     /// publishes the real snapshot on a later tick). Global keys such as quit
     /// must still work in that case.
@@ -122,7 +122,13 @@ trait DynCollector: Send {
 }
 
 trait DynView: Send {
-    fn render(&self, snap: Arc<dyn Any + Send + Sync>, frame: &mut Frame, area: Rect);
+    fn render(
+        &self,
+        snap: Arc<dyn Any + Send + Sync>,
+        frame: &mut Frame,
+        area: Rect,
+        ctx: RenderCtx,
+    );
     fn handle_key(&mut self, snap: Arc<dyn Any + Send + Sync>, key: KeyEvent) -> ModuleAction;
 }
 
@@ -155,12 +161,18 @@ where
     V: View<Snapshot = S> + 'static,
     S: Send + Sync + 'static,
 {
-    fn render(&self, snap: Arc<dyn Any + Send + Sync>, frame: &mut Frame, area: Rect) {
+    fn render(
+        &self,
+        snap: Arc<dyn Any + Send + Sync>,
+        frame: &mut Frame,
+        area: Rect,
+        ctx: RenderCtx,
+    ) {
         // The snapshot may still be the placeholder if the first collect failed
         // (e.g. transient fd pressure). Skip rather than abort; the worker
         // republishes a real snapshot on its next tick.
         if let Ok(s) = snap.downcast::<S>() {
-            self.inner.render(&s, frame, area);
+            self.inner.render(&s, frame, area, ctx);
         }
     }
     fn handle_key(&mut self, snap: Arc<dyn Any + Send + Sync>, key: KeyEvent) -> ModuleAction {
@@ -229,10 +241,16 @@ where
     V: View<Snapshot = S>,
     S: Send + Sync + 'static,
 {
-    fn render(&self, snap: Arc<dyn Any + Send + Sync>, frame: &mut Frame, area: Rect) {
+    fn render(
+        &self,
+        snap: Arc<dyn Any + Send + Sync>,
+        frame: &mut Frame,
+        area: Rect,
+        ctx: RenderCtx,
+    ) {
         let slot = self.slot.lock().unwrap();
         if let (Some(v), Ok(s)) = (slot.view.as_ref(), snap.downcast::<S>()) {
-            v.render(&s, frame, area);
+            v.render(&s, frame, area, ctx);
         }
     }
     fn handle_key(&mut self, snap: Arc<dyn Any + Send + Sync>, key: KeyEvent) -> ModuleAction {
@@ -564,7 +582,9 @@ impl BackgroundRunner {
             // clone the inner `Arc<dyn Any>` so the view can `Arc::downcast` it.
             let snap = (*entry.snapshot.get()).clone();
             let view = entry.view.read().unwrap();
-            view.render(snap, frame, area);
+            // BackgroundRunner draws no shared hint bar, so the active view
+            // owns the footer (homepage state bar, detail help footer, ...).
+            view.render(snap, frame, area, RenderCtx::VIEW_OWNS_FOOTER);
         })?;
         last_version[active] = self.entries[active].version.load(Ordering::SeqCst);
         Ok(())
@@ -663,9 +683,9 @@ where
         Ok(())
     }
 
-    fn render(&self, frame: &mut Frame, area: Rect) {
+    fn render(&self, frame: &mut Frame, area: Rect, ctx: RenderCtx) {
         if let Some(snap) = &self.last {
-            self.view.render(snap, frame, area);
+            self.view.render(snap, frame, area, ctx);
         }
     }
 

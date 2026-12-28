@@ -128,7 +128,13 @@ impl MemViewBg {
 impl View for MemViewBg {
     type Snapshot = MemSnapshot;
 
-    fn render(&self, snap: &MemSnapshot, frame: &mut Frame, area: Rect) {
+    fn render(
+        &self,
+        snap: &MemSnapshot,
+        frame: &mut Frame,
+        area: Rect,
+        _ctx: crate::framework::RenderCtx,
+    ) {
         self.view.render(frame, area, snap);
     }
 

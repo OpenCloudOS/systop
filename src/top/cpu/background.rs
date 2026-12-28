@@ -104,7 +104,13 @@ impl CpuViewBg {
 impl View for CpuViewBg {
     type Snapshot = CpuSnapshot;
 
-    fn render(&self, snap: &CpuSnapshot, frame: &mut Frame, area: Rect) {
+    fn render(
+        &self,
+        snap: &CpuSnapshot,
+        frame: &mut Frame,
+        area: Rect,
+        _ctx: crate::framework::RenderCtx,
+    ) {
         self.view.render(frame, area, snap);
     }
 

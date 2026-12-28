@@ -13,6 +13,32 @@ pub mod widgets;
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::Rect;
 
+/// Rendering contract between a shell (runner/replay) and the views it hosts.
+///
+/// The bottom hint/footer row has exactly one owner:
+/// - The shell draws it below the module area ([`Self::HOST_OWNS_FOOTER`]).
+/// - Or the shell delegates it to the active view ([`Self::VIEW_OWNS_FOOTER`]).
+///
+/// Nested pages (a CPU drill-down hosting process detail, a homepage hosting
+/// a submodule, etc.) must receive the same context as their host. They paint
+/// a footer only when the view owns it, so nesting can never stack two copies
+/// of `h:Help q:Quit`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct RenderCtx {
+    /// True when the view rendering this area must paint the trailing footer.
+    pub paint_footer: bool,
+}
+
+impl RenderCtx {
+    /// The outer shell already reserves a row and paints the hint bar.
+    pub const HOST_OWNS_FOOTER: Self = Self {
+        paint_footer: false,
+    };
+
+    /// The shell draws no hint bar; the top-level view must paint its own.
+    pub const VIEW_OWNS_FOOTER: Self = Self { paint_footer: true };
+}
+
 /// Action returned by a module after handling a key event
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ModuleAction {
@@ -69,8 +95,9 @@ pub trait MonitorModule: Send {
     fn collect(&mut self) -> anyhow::Result<()>;
 
     /// Render UI into the given area.
-    /// Called by the framework's draw loop.
-    fn render(&self, frame: &mut ratatui::Frame, area: Rect);
+    /// Called by the framework's draw loop. `ctx` states whether this view
+    /// must paint the global footer row or the shell already owns it.
+    fn render(&self, frame: &mut ratatui::Frame, area: Rect, ctx: RenderCtx);
 
     /// Handle keyboard input, return an action.
     /// The framework handles global keys (q, Ctrl+C, Tab for tab switching

@@ -214,7 +214,13 @@ impl IoViewBg {
 impl View for IoViewBg {
     type Snapshot = IoSnapshot;
 
-    fn render(&self, snap: &IoSnapshot, frame: &mut Frame, area: Rect) {
+    fn render(
+        &self,
+        snap: &IoSnapshot,
+        frame: &mut Frame,
+        area: Rect,
+        _ctx: crate::framework::RenderCtx,
+    ) {
         self.view.render(frame, area, snap);
     }
 

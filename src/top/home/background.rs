@@ -332,7 +332,13 @@ impl HomeViewBg {
 impl View for HomeViewBg {
     type Snapshot = HomeSnapshot;
 
-    fn render(&self, snap: &HomeSnapshot, frame: &mut ratatui::Frame, area: ratatui::layout::Rect) {
+    fn render(
+        &self,
+        snap: &HomeSnapshot,
+        frame: &mut ratatui::Frame,
+        area: ratatui::layout::Rect,
+        ctx: crate::framework::RenderCtx,
+    ) {
         match self.view_mode {
             HomeViewMode::ProcessList => {
                 render_home(
@@ -352,6 +358,7 @@ impl View for HomeViewBg {
                     } else {
                         None
                     },
+                    ctx,
                 );
                 if self.show_help {
                     render_help_overlay(frame, area);

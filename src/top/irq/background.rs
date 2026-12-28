@@ -524,7 +524,13 @@ impl IrqViewBg {
 impl View for IrqViewBg {
     type Snapshot = IrqSnapshot;
 
-    fn render(&self, snap: &IrqSnapshot, frame: &mut Frame, area: Rect) {
+    fn render(
+        &self,
+        snap: &IrqSnapshot,
+        frame: &mut Frame,
+        area: Rect,
+        _ctx: crate::framework::RenderCtx,
+    ) {
         if self.show_softirq {
             self.softirq_view.render(frame, area, &snap.softirq);
         } else {

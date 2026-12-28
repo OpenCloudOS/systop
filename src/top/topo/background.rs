@@ -129,7 +129,13 @@ impl TopoViewBg {
 impl View for TopoViewBg {
     type Snapshot = TopoSnapshot;
 
-    fn render(&self, snap: &TopoSnapshot, frame: &mut Frame, area: Rect) {
+    fn render(
+        &self,
+        snap: &TopoSnapshot,
+        frame: &mut Frame,
+        area: Rect,
+        _ctx: crate::framework::RenderCtx,
+    ) {
         super::view::render_topo(
             frame,
             area,

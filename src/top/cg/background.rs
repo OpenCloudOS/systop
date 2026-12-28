@@ -102,7 +102,13 @@ impl CgViewBg {
 impl View for CgViewBg {
     type Snapshot = CgSnapshot;
 
-    fn render(&self, snap: &CgSnapshot, frame: &mut Frame, area: Rect) {
+    fn render(
+        &self,
+        snap: &CgSnapshot,
+        frame: &mut Frame,
+        area: Rect,
+        _ctx: crate::framework::RenderCtx,
+    ) {
         super::view::render_cg(frame, area, snap, self.view, self.selected, self.scroll);
     }
 

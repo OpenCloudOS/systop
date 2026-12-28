@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 
-use crate::framework::{ModuleAction, MonitorModule, keymap};
+use crate::framework::{ModuleAction, MonitorModule, RenderCtx, keymap};
 
 use super::markers::{MarkerKind, MarkerSet, MarkerSeverity};
 use super::player;
@@ -215,9 +215,11 @@ pub fn run_replay_with_markers(
                     .divider(Span::raw("|"));
                 frame.render_widget(tabs, chunks[0]);
 
-                // Render active module content
+                // Render active module content. Replay always owns the hint
+                // bar in its status row below, so nested pages must not paint
+                // another footer inside this area.
                 if let Some((_, module)) = modules.get(active_tab) {
-                    module.render(frame, chunks[1]);
+                    module.render(frame, chunks[1], RenderCtx::HOST_OWNS_FOOTER);
                 }
 
                 // Render replay status bar (3 lines)
