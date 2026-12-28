@@ -388,7 +388,8 @@ impl UseBand {
     }
 
     /// Rows are always rendered in Utilization → Saturation → Errors order.
-    pub const HEIGHT: u16 = 3;
+    /// The framed band adds one border row above and below the three rows.
+    pub const HEIGHT: u16 = 5;
 
     /// Render the three rows, dropping the least important cells until they
     /// fit `width` columns.
@@ -431,10 +432,16 @@ fn use_tag_width() -> usize {
     USE_ROWS.iter().map(|(tag, _)| tag.len()).max().unwrap_or(0) + 1
 }
 
-/// Draw a USE band into `area` (needs `UseBand::HEIGHT` rows).
+/// Draw a framed USE band into `area` (needs `UseBand::HEIGHT` rows).
 pub fn render_use_band(frame: &mut Frame, area: Rect, band: &UseBand) {
-    let lines = band.lines(area.width as usize);
-    frame.render_widget(Paragraph::new(lines), area);
+    let block = Block::default().borders(Borders::ALL).title(" USE ");
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    if inner.height == 0 || inner.width == 0 {
+        return;
+    }
+    let lines = band.lines(inner.width as usize);
+    frame.render_widget(Paragraph::new(lines), inner);
 }
 
 fn band_row(tag: &str, color: Color, cells: &[UseCell]) -> Line<'static> {
@@ -589,6 +596,33 @@ mod tests {
         assert_eq!(use_level(0.0, PSI_IO_FULL), UseLevel::Normal);
         assert_eq!(use_level(5.0, PSI_IO_FULL), UseLevel::Warn);
         assert_eq!(use_level(20.0, PSI_IO_FULL), UseLevel::Crit);
+    }
+
+    #[test]
+    fn use_band_renders_a_border_and_three_rows() {
+        use ratatui::{Terminal, backend::TestBackend};
+
+        let band = UseBand::new(
+            vec![UseCell::new("cpus", "4", UseLevel::Normal)],
+            vec![UseCell::na("load")],
+            vec![UseCell::na("freq")],
+        );
+        let area = Rect::new(0, 0, 70, UseBand::HEIGHT);
+        let mut terminal = Terminal::new(TestBackend::new(70, UseBand::HEIGHT)).unwrap();
+        terminal
+            .draw(|frame| render_use_band(frame, area, &band))
+            .unwrap();
+        let buf = terminal.backend().buffer();
+        let text = (0..70u16).map(|x| buf[(x, 0)].symbol()).collect::<String>();
+        assert!(text.contains(" USE "), "{text}");
+        assert!(text.starts_with('┌') && text.contains('┐'), "{text}");
+        let body = (1..UseBand::HEIGHT - 1)
+            .map(|y| (0..70u16).map(|x| buf[(x, y)].symbol()).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(body.contains("Utilization"), "{body}");
+        assert!(body.contains("Saturation"), "{body}");
+        assert!(body.contains("Errors"), "{body}");
     }
 
     #[test]
